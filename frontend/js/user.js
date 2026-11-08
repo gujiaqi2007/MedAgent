@@ -14,6 +14,7 @@
   const dueList = document.getElementById('due-list');
 
   let sessionId = null, recognizing = false;
+  let pendingQuestion = '';  // 「其他」按钮点开后，等待用户手输的是哪一问
 
   function addMe(text) {
     const d = document.createElement('div');
@@ -39,13 +40,17 @@
           const b = document.createElement('button');
           b.className = 'opt';
           b.textContent = o;
-          b.onclick = () => send(o);
+          b.onclick = () => sendAnswer(f.q, o, div);
           opts.appendChild(b);
         });
         const other = document.createElement('button');
         other.className = 'opt other';
         other.textContent = '其他';
-        other.onclick = () => { input.focus(); input.placeholder = '请直接输入您的回答…'; };
+        other.onclick = () => {
+          pendingQuestion = f.q;
+          input.focus();
+          input.placeholder = '请直接输入您的回答…';
+        };
         opts.appendChild(other);
       };
       container.appendChild(div);
@@ -69,10 +74,27 @@
     Speech.speak(r.title + '。' + (r.plain || '') + ' ' + (r.advice || ''));
   }
 
-  async function send(msg) {
+  // 回答追问卡片：把问题一起带给 Agent，否则「是/否」没有上下文。
+  // 用【追问】…【回答】…包裹，后端做关键词匹配时会先剥掉问题部分，
+  // 避免问题里的医学词（如「说话不清」）被误当成用户症状。
+  function sendAnswer(question, answer, card) {
+    if (card) card.classList.add('answered');
+    return send(`【追问】${question}【回答】${answer}`, answer);
+  }
+
+  // 手动输入的答复也带上当前追问的问题
+  function sendTyped(text) {
+    const q = pendingQuestion;
+    pendingQuestion = '';
+    input.placeholder = '例如：膝盖疼，一走路就痛';
+    if (q) return send(`【追问】${q}【回答】${text}`, text);
+    return send(text);
+  }
+
+  async function send(msg, shown) {
     msg = (msg || '').trim();
     if (!msg) return;
-    addMe(msg);
+    addMe(shown || msg);
     input.value = '';
     sendBtn.disabled = true;
     try {
@@ -89,8 +111,8 @@
     }
   }
 
-  sendBtn.onclick = () => send(input.value);
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') send(input.value); });
+  sendBtn.onclick = () => sendTyped(input.value);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') sendTyped(input.value); });
 
   micBtn.onclick = () => {
     if (recognizing) return;
@@ -99,7 +121,7 @@
     const lang = (document.getElementById('dialect') || {}).value || 'zh-CN';
     Speech.startRecognition(
       (txt) => { input.value = txt; },
-      () => { recognizing = false; micBtn.classList.remove('rec'); if (input.value.trim()) send(input.value); },
+      () => { recognizing = false; micBtn.classList.remove('rec'); if (input.value.trim()) sendTyped(input.value); },
       lang
     );
   };

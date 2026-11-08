@@ -61,9 +61,15 @@ _FILLERS = re.compile(
 
 
 def _normalize(text: str) -> str:
-    """去空白、常见标点与口语填充词，便于关键词匹配。"""
+    """去空白、常见标点与口语填充词，便于关键词匹配。
+
+    追问卡片的回答会以「【追问】问题【回答】答案」形式提交：问题里可能包含
+    「说话不清」「一侧无力」等医学词，必须先剥掉，否则用户回答「否」也会被误判。
+    """
     if not text:
         return ""
+    # 先剥掉「【追问】问题【回答】」整段，只留下用户的答案
+    text = re.sub(r"【追问】.*?【回答】", "", text, flags=re.S)
     text = re.sub(r"[\s,，。.!！?？、;；:：\"'“”‘’()（）\[\]【】]+", "", text)
     text = _FILLERS.sub("", text)
     return text.lower()
