@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>医生工作台 · 健康守护</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=20261208b">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208c">
 </head>
 <body>
   <div class="app">
@@ -76,10 +76,10 @@
           </div>
         </div>
 
-        <div class="card">
-          <h2>👥 患者列表（按异常优先）</h2>
+        <details class="card">
+          <summary>👥 患者列表（按异常优先）<span class="muted small">点击展开 / 收起</span></summary>
           <div id="patient-list" class="small muted">加载中…</div>
-        </div>
+        </details>
 
         <div class="card">
           <h2>📅 随访与签约</h2>
@@ -98,23 +98,22 @@
           <div id="consult-detail"></div>
         </div>
 
-        <div class="grid-2">
-          <div class="card">
-            <h2>近 7 天报告</h2>
-            <div id="report-body"></div>
-          </div>
-          <div class="card">
-            <h2>📈 指标趋势（近 30 天）</h2>
-            <div id="charts"></div>
-          </div>
+        <div class="card">
+          <h2>近 7 天报告</h2>
+          <div id="report-body"></div>
+        </div>
+
+        <div class="card">
+          <h2>📈 指标趋势（近 30 天）</h2>
+          <div id="charts"></div>
         </div>
       </div>
     </div>
   </div>
 
-  <script src="/static/js/api.js?v=20261208b"></script>
-  <script src="/static/js/charts.js?v=20261208b"></script>
-  <script src="/static/js/common.js?v=20261208b"></script>
-  <script src="/static/js/doctor.js?v=20261208b"></script>
+  <script src="/static/js/api.js?v=20261208c"></script>
+  <script src="/static/js/charts.js?v=20261208c"></script>
+  <script src="/static/js/common.js?v=20261208c"></script>
+  <script src="/static/js/doctor.js?v=20261208c"></script>
 </body>
 </html>
