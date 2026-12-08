@@ -42,7 +42,10 @@ def _system_prompt() -> str:
         "4. 回答要口语化、温和、有共情，避免使用医学术语和内部级别词（如‘一级’‘二级’‘三级’）。\n"
         "5. 不要编造用户没有提到的症状或病史。\n"
         "6. 必须包含免责声明：本建议仅供参考，不能替代医生诊断。\n"
-        "7. 输出必须是纯文本，不要使用 Markdown 格式，控制在 300 字以内。"
+        "7. 输出必须是纯文本，不要使用 Markdown 格式，控制在 300 字以内。\n"
+        "8. 系统可能提供「长期记忆」作为背景参考：它可以帮助你理解指代、避免重复追问、"
+        "提醒过敏史/长期用药；但记忆中的历史症状不能当作本轮主诉，也不能据此改变风险级别。\n"
+        "9. 若记忆与用户本轮描述冲突，以用户本轮描述为准。"
     )
 
 
@@ -51,11 +54,17 @@ def _render_messages(
     rule_result: dict,
     user_context: dict | None,
     history: str = "",
+    memory_context: str = "",
 ) -> list[dict[str, str]]:
     ctx = json.dumps(user_context or {}, ensure_ascii=False)
     rr = json.dumps(rule_result, ensure_ascii=False, indent=2)
     history_part = f"会话上文：{history}\n" if history else ""
+    memory_part = (
+        f"长期记忆（背景参考，不是本轮主诉；用于理解指代/过敏史/长期用药，不得据此改变风险判定）：\n"
+        f"{memory_context}\n\n"
+    ) if memory_context else ""
     user_content = (
+        f"{memory_part}"
         f"{history_part}"
         f"用户本轮描述：{user_text}\n"
         f"用户上下文：{ctx}\n"
@@ -63,6 +72,8 @@ def _render_messages(
         "请根据以上信息，用中文生成一段给用户的回复。要求：\n"
         "- 保持规则引擎确定的风险级别和动作；\n"
         "- 红色/黄色情况要共情且紧迫，绿色情况要温和；\n"
+        "- 如果长期记忆里有相关病史/过敏/长期用药，可在不臆造的前提下自然带一句；\n"
+        "- 如果记忆显示这个问题反复出现，可以提醒“之前也出现过类似情况”；\n"
         "- 给出 1-3 个可能的追问，帮助用户补充信息；\n"
         "- 不要编造用户没有提到的症状；\n"
         "- 输出必须是纯文本，不要使用 Markdown、表格、代码块等格式；\n"
@@ -188,12 +199,12 @@ def _chat(payload: dict, timeout: int = 60) -> str:
     return (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
 
 
-def match_rule(user_text: str, history: str = "") -> dict | None:
+def match_rule(user_text: str, history: str = "", memory_context: str = "") -> dict | None:
     """让 LLM 从规则库中做语义匹配，返回规则结果；不可用或失败返回 None。
 
     关键词只能覆盖有限说法，因此只要规则引擎尚未判红，就会调用本函数。
     LLM 只负责「选哪条规则」，级别与动作仍由选中的规则本身决定，
-    避免 LLM 自由发挥风险判定。
+    避免 LLM 自由发挥风险判定。长期记忆只用于理解「还是那样」「又疼了」这类指代。
     """
     if not enabled():
         return None
@@ -207,8 +218,13 @@ def match_rule(user_text: str, history: str = "") -> dict | None:
     history_part = (
         f"会话上文（仅供理解指代，不是本轮主诉）：{history}\n\n" if history else ""
     )
+    memory_part = (
+        f"长期记忆（仅供理解指代与既往史，不得把旧症状当作本轮主诉）：\n"
+        f"{memory_context[:600]}\n\n" if memory_context else ""
+    )
     user_msg = (
         f"规则库（格式：id|名称|级别|关键词）：\n{_rules_digest()}\n\n"
+        f"{memory_part}"
         f"{history_part}"
         f"用户本轮描述：{user_text}\n\n"
         "请判断本轮描述对应哪条规则（可按语义理解，不必拘泥于关键词字面；"
@@ -260,16 +276,18 @@ def call_llm(
     rule_result: dict,
     user_context: dict | None = None,
     history: str = "",
+    memory_context: str = "",
 ) -> dict | None:
     """
     调用 LLM 生成更自然的回答。
     返回结构化的分诊结果；若 LLM 不可用则返回 None，调用方应 fallback 到规则引擎。
     history 只用于让回答接得上上下文（如「还是疼，比刚才厉害」），不参与风险判定。
+    memory_context 是记忆层编排好的长期背景，只用于理解指代与个性化表达。
     """
     if not enabled():
         return None
 
-    messages = _render_messages(user_text, rule_result, user_context, history)
+    messages = _render_messages(user_text, rule_result, user_context, history, memory_context)
     try:
         content = _chat({
             "model": config.DEEPSEEK_MODEL,
@@ -286,6 +304,7 @@ def call_llm(
         return None
 
 
-def enhance(user_text: str, rule_result: dict, user_context: dict | None = None) -> dict | None:
-    """兼容旧接口：等价于 call_llm(user_text, rule_result, user_context)。"""
-    return call_llm(user_text, rule_result, user_context)
+def enhance(user_text: str, rule_result: dict, user_context: dict | None = None,
+            memory_context: str = "") -> dict | None:
+    """兼容旧接口：等价于 call_llm(user_text, rule_result, user_context, memory_context=...)。"""
+    return call_llm(user_text, rule_result, user_context, memory_context=memory_context)

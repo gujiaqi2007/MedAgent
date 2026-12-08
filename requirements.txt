@@ -1,4 +1,4 @@
 # MedAgent 后端依赖（MVP：本地桌面式应用，SQLite 存储，零重型依赖）
+# 说明：项目未使用 pydantic，无需安装，可显著减少首次安装失败概率。
 starlette>=0.40
 uvicorn>=0.30
-pydantic>=2.6

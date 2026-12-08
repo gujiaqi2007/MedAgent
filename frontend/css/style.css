@@ -328,3 +328,23 @@ tr:hover td { background: #fafcff; }
 .chart { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
 .empty { padding: 28px; text-align: center; color: var(--muted); font-size: 13.5px; }
 .toast-box { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 999; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- 长期记忆 ---------- */
+.mem-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.mem-chip {
+  display: inline-flex; align-items: center; gap: 5px; border-radius: 999px;
+  background: #f2f5fb; color: var(--ink-2); border: 1px solid var(--line);
+  padding: 5px 11px; font-size: 12.5px; font-weight: 600;
+}
+.mem-chip.blue { background: var(--brand-soft); color: var(--brand); border-color: #d4e2ff; }
+.mem-chip.green { background: var(--green-soft); color: var(--green); border-color: #c9eeda; }
+.mem-profile { color: var(--ink-2); line-height: 1.95; margin-bottom: 4px; }
+.mem-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+.mem-ctx {
+  margin: 8px 0 0; padding: 12px 14px; background: #f7f9fd; border: 1px solid var(--line);
+  border-radius: 12px; font-size: 12.5px; line-height: 1.75; white-space: pre-wrap;
+  word-break: break-word; max-height: 340px; overflow: auto; color: var(--ink-2);
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+.mem-digest { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.85; }
+.mem-digest li::marker { color: var(--brand); }
