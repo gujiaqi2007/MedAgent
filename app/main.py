@@ -384,10 +384,10 @@ async def chat(request: Request) -> Response:
         session_id = db.new_id("s_")
     db.execute(
         "INSERT OR REPLACE INTO symptom_sessions(id,user_id,started_at,ended_at,transcript,"
-        "triage_level,extracted,advice,notified) VALUES(?,?,?,?,?,?,?,?,?)",
+        "triage_level,extracted,advice,notified,tag) VALUES(?,?,?,?,?,?,?,?,?,?)",
         (session_id, user_id, db.now(), db.now(), db.dumps(transcript),
          result["level"], db.dumps({"condition": result.get("matched_condition_id", "")}),
-         result["advice"], notified),
+         result["advice"], notified, result.get("name", "")),
     )
     return _json({
         "session_id": session_id,
@@ -407,6 +407,7 @@ async def chat(request: Request) -> Response:
         "matched_condition_id": result.get("matched_condition_id", ""),
         "match_layer": result.get("match_layer", ""),
         "llm_enhanced": bool(result.get("llm_enhanced", False)),
+        "tag": result.get("name", ""),
     })
 
 

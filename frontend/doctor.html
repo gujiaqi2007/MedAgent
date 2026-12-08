@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>医生工作台 · 健康守护</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=20261108">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208">
 </head>
 <body>
   <div class="app">
@@ -25,6 +25,26 @@
         <div class="card">
           <h2>患者档案</h2>
           <div id="patient-info" class="small"></div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 style="margin:0">🧬 医学综合分析（分生理系统）</h2>
+            <button class="btn primary" id="analysis-btn">生成分析</button>
+          </div>
+          <div id="analysis-box" class="muted small" style="margin-top:12px">点击「生成分析」，基于患者多项指标与病史，按生理系统给出辅助判断与诊疗建议（调用医疗 AI，约需数秒）。</div>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <h2 style="margin:0">📂 完整历史与对话</h2>
+            <div class="row">
+              <button class="btn ghost" id="history-btn">查看完整历史</button>
+              <button class="btn ghost" id="summary-btn">AI 摘要</button>
+            </div>
+          </div>
+          <div id="tags-box" class="muted small" style="margin-top:10px"></div>
+          <div id="history-box" class="muted small" style="margin-top:10px"></div>
         </div>
 
         <div class="card">
@@ -84,9 +104,9 @@
     </div>
   </div>
 
-  <script src="/static/js/api.js?v=20261108"></script>
-  <script src="/static/js/charts.js?v=20261108"></script>
-  <script src="/static/js/common.js?v=20261108"></script>
-  <script src="/static/js/doctor.js?v=20261108"></script>
+  <script src="/static/js/api.js?v=20261208"></script>
+  <script src="/static/js/charts.js?v=20261208"></script>
+  <script src="/static/js/common.js?v=20261208"></script>
+  <script src="/static/js/doctor.js?v=20261208"></script>
 </body>
 </html>

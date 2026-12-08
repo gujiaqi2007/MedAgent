@@ -19,6 +19,13 @@
   const followupListEl = document.getElementById('followup-list');
   const consultListEl = document.getElementById('consult-list');
   const consultDetailEl = document.getElementById('consult-detail');
+  const analysisBtn = document.getElementById('analysis-btn');
+  const analysisBox = document.getElementById('analysis-box');
+  const historyBtn = document.getElementById('history-btn');
+  const summaryBtn = document.getElementById('summary-btn');
+  const tagsBox = document.getElementById('tags-box');
+  const historyBox = document.getElementById('history-box');
+  let cachedPatients = [];
 
   const REFS = {
     heart_rate: { label: '心率', unit: '次/分', low: 60, high: 100 },
@@ -75,20 +82,121 @@
     await loadPatientList();
     await loadFollowups();
     await loadConsultations();
+    await loadTags();
+    await loadConversations();
   }
 
   async function loadPatientList() {
     try {
       const r = await API.get('/api/patients');
+      cachedPatients = r.patients;
       patientListEl.innerHTML = r.patients.length
         ? r.patients.map(p => `<div class="alert-item ${p.anomalies > 0 ? 'red' : 'info'}" style="margin-bottom:8px">
-            <div><div class="t">${esc(p.name)} ${p.bound ? '<span class="badge blue">已绑定</span>' : '<span class="badge gray">未绑定</span>'}</div>
-            <div class="m">${(p.medical_history || []).map(esc).join('、') || '无病史'} · 异常 ${p.anomalies} 项</div></div>
-            <button class="btn ghost sm" onclick="window._pickPatient('${p.user_id}')">查看</button></div>`).join('')
+            <div>
+              <div class="t">${esc(p.name)} ${p.disease_category ? `<span class="badge blue">${esc(p.disease_category)}</span>` : ''} <span class="badge gray">优先级 ${p.sort_order || 0}</span></div>
+              ${p.description ? `<div class="m">${esc(p.description)}</div>` : ''}
+              <div class="m">${(p.medical_history || []).map(esc).join('、') || '无病史'} · 异常 ${p.anomalies} 项</div>
+              ${p.recent_tags && p.recent_tags.length ? `<div class="m"><span class="muted">关注：</span>${p.recent_tags.map(esc).join('、')}</div>` : ''}
+            </div>
+            <div class="row" style="flex-wrap:nowrap">
+              <button class="btn ghost sm" onclick="window._editPatient('${p.user_id}')">编辑</button>
+              <button class="btn ghost sm" onclick="window._pickPatient('${p.user_id}')">查看</button>
+            </div></div>`).join('')
         : '<div class="muted small">暂无患者。</div>';
     } catch (e) { patientListEl.textContent = '加载失败'; }
   }
   window._pickPatient = (id) => { setCurrentUserId(id); refresh(); };
+
+  window._editPatient = (id) => {
+    const p = cachedPatients.find(x => x.user_id === id) || {};
+    const bd = openModal('编辑病人 · ' + (p.name || ''), `
+      <label>病情分类（如：心血管 / 呼吸 / 消化）</label>
+      <input id="ep-cat" value="${esc(p.disease_category || '')}" placeholder="留空表示未分类">
+      <label>病情描述</label>
+      <textarea id="ep-desc" rows="3" placeholder="简要描述病情、注意事项">${esc(p.description || '')}</textarea>
+      <label>排序优先级（数字越大越靠前）</label>
+      <input id="ep-order" type="number" value="${p.sort_order || 0}">
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="ep-save">保存</button></div>`);
+    bd.querySelector('#ep-save').onclick = async () => {
+      try {
+        await API.put('/api/patients/' + id, {
+          disease_category: bd.querySelector('#ep-cat').value.trim(),
+          description: bd.querySelector('#ep-desc').value.trim(),
+          sort_order: Number(bd.querySelector('#ep-order').value) || 0,
+        });
+        toast('已保存', 'ok');
+        bd.remove();
+        loadPatientList();
+        refresh();
+      } catch (e) { toast('保存失败：' + e.message, 'err'); }
+    };
+  };
+
+  /* ---- 医学综合分析 ---- */
+  analysisBtn.onclick = async () => {
+    analysisBox.innerHTML = '正在生成综合分析…（调用医疗 AI，约需数秒，请稍候）';
+    try {
+      const r = await API.get('/api/doctor/analysis?user_id=' + currentUserId());
+      analysisBox.innerHTML = renderMarkdown(r.analysis);
+    } catch (e) { analysisBox.textContent = '分析失败：' + e.message; }
+  };
+
+  /* ---- 完整历史与对话标签 ---- */
+  async function loadTags() {
+    try {
+      const r = await API.get('/api/conversations/tags?user_id=' + currentUserId());
+      tagsBox.innerHTML = r.tags.length
+        ? r.tags.map(t => `<span class="tag-chip" onclick="window._filterTag('${esc(t.tag)}')">${esc(t.tag)}（${t.c}）</span>`).join('')
+        : '<span class="muted">暂无分类标签</span>';
+    } catch (e) { tagsBox.textContent = '加载失败'; }
+  }
+  let _curTag = '';
+  window._filterTag = (tag) => { _curTag = tag; loadTags(); loadConversations(); };
+
+  async function loadConversations() {
+    try {
+      const q = _curTag ? ('&tag=' + encodeURIComponent(_curTag)) : '';
+      const r = await API.get('/api/conversations?user_id=' + currentUserId() + q);
+      historyBox.innerHTML = r.conversations.length
+        ? r.conversations.map(c => `<div class="alert-item info" style="margin-bottom:8px">
+            <div><div class="t">${esc(c.tag || '未分类')} <span class="badge ${c.triage_level === 'red' ? 'red' : c.triage_level === 'yellow' ? 'yellow' : 'green'}">${c.triage_level || '-'}</span></div>
+            <div class="m">${esc(c.started_at)}</div></div>
+            <button class="btn ghost sm" onclick="window._openConv('${c.id}')">查看对话</button></div>`).join('')
+        : '<div class="muted small">暂无对话记录。</div>';
+    } catch (e) { historyBox.textContent = '加载失败'; }
+  }
+  window._openConv = (id) => {
+    API.get('/api/conversations?user_id=' + currentUserId()).then(r => {
+      const c = r.conversations.find(x => x.id === id);
+      if (!c) return;
+      const html = (c.transcript || []).map(t => `<div class="msg ${t.role === 'agent' ? 'ai' : 'me'}"><div class="avatar">${t.role === 'agent' ? '🤖' : '🙂'}</div><div class="bubble">${esc(t.text)}</div></div>`).join('');
+      openModal('对话详情 · ' + (c.tag || '未分类'), html, { lg: true });
+    });
+  };
+
+  historyBtn.onclick = async () => {
+    const bd = openModal('完整历史', '<div class="muted">加载中…</div>', { lg: true });
+    try {
+      const r = await API.get('/api/doctor/history?user_id=' + currentUserId());
+      const u = r.user || {};
+      let html = `<h3>基本档案</h3><div class="m">${esc(u.name)} · ${esc(u.gender || '')} · ${esc(u.birth_date || '')}${u.disease_category ? ' · ' + esc(u.disease_category) : ''}</div>`;
+      if (u.description) html += `<div class="m">病情描述：${esc(u.description)}</div>`;
+      html += `<h3>指标统计</h3><table><tr><th>指标</th><th>次数</th><th>范围</th></tr>${r.metrics_summary.map(m => `<tr><td>${esc(m.type)}</td><td>${m.c}</td><td>${m.min_v}–${m.max_v}</td></tr>`).join('')}</table>`;
+      html += `<h3>与 Agent 的对话（${r.conversations.length}）</h3>` + (r.conversations.length ? r.conversations.map(c => `<div class="alert-item info"><div class="t">${esc(c.tag || '未分类')} <span class="badge gray">${c.triage_level || '-'}</span></div><div class="m">${esc(c.started_at)}</div></div>`).join('') : '<div class="muted small">无</div>');
+      html += `<h3>图文问诊（${r.consultations.length}）</h3>` + (r.consultations.length ? r.consultations.map(c => `<div class="alert-item info"><div class="t">${esc(c.subject)}</div><div class="m">${esc(c.status)} · ${esc(c.created_at)}</div></div>`).join('') : '<div class="muted small">无</div>');
+      html += `<h3>护理任务</h3>` + (r.care_tasks.length ? r.care_tasks.map(t => `<div class="m">· ${esc(t.title)}（${esc(t.status)}）</div>`).join('') : '<div class="muted small">无</div>');
+      html += `<h3>医嘱</h3>` + (r.orders.length ? r.orders.map(o => `<div class="m">· ${esc(o.title)}（${esc(o.status)}）</div>`).join('') : '<div class="muted small">无</div>');
+      bd.querySelector('.modal-body').innerHTML = html;
+    } catch (e) { bd.querySelector('.modal-body').textContent = '加载失败：' + e.message; }
+  };
+
+  summaryBtn.onclick = async () => {
+    const bd = openModal('AI 摘要', '<div class="muted">正在生成摘要…</div>', { lg: true });
+    try {
+      const r = await API.get('/api/doctor/history?user_id=' + currentUserId() + '&summary=true');
+      bd.querySelector('.modal-body').innerHTML = r.summary ? renderMarkdown(r.summary) : '<div class="muted">未启用 AI，无法生成摘要（请在 .env 配置 DEEPSEEK_API_KEY）。</div>';
+    } catch (e) { bd.querySelector('.modal-body').textContent = '失败：' + e.message; }
+  };
 
   async function loadFollowups() {
     try {
@@ -114,15 +222,33 @@
   }
   window._openConsult = async (id) => {
     const r = await API.get('/api/consultations/' + id);
-    consultDetailEl.innerHTML = `
-      <h3>${esc(r.consultation.subject)}</h3>
-      <div class="chat-box" style="height:200px;overflow:auto">
-        ${r.messages.map(m => `<div class="msg ${m.role === 'doctor' ? 'ai' : 'me'}"><div class="avatar">${m.role === 'doctor' ? '🩺' : '🙂'}</div><div class="bubble">${esc(m.text)}</div></div>`).join('')}
-      </div>
+    const msgs = r.messages.map(m => `<div class="msg ${m.role === 'doctor' ? 'ai' : 'me'}"><div class="avatar">${m.role === 'doctor' ? '🩺' : '🙂'}</div><div class="bubble">${esc(m.text || '')}${m.image ? `<img class="img-msg" src="${m.image}">` : ''}</div></div>`).join('');
+    const bd = openModal('图文问诊 · ' + (r.consultation.subject || ''), `
+      <div class="chat-box" style="height:360px;overflow:auto">${msgs || '<div class="muted small">暂无消息</div>'}</div>
       <div class="chat-input">
-        <input id="cd-input" placeholder="回复患者…">
-        <button class="btn primary" onclick="window._reply('${id}')">发送</button>
-      </div>`;
+        <input type="file" id="cd-file" accept="image/*" style="display:none">
+        <button class="mic" id="cd-imgbtn" title="上传图片">🖼️</button>
+        <input id="cd-input" placeholder="输入回复…">
+        <button class="btn primary" id="cd-send">发送</button>
+      </div>`, { lg: true });
+    let imgData = '';
+    bd.querySelector('#cd-imgbtn').onclick = () => bd.querySelector('#cd-file').click();
+    bd.querySelector('#cd-file').onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => { imgData = rd.result; toast('图片已添加，点击发送即可', 'info'); };
+      rd.readAsDataURL(f);
+    };
+    bd.querySelector('#cd-send').onclick = async () => {
+      const text = bd.querySelector('#cd-input').value.trim();
+      if (!text && !imgData) return;
+      await API.post('/api/consultations/' + id + '/messages', { text, image: imgData || undefined });
+      toast('已回复', 'ok');
+      bd.remove();
+      window._openConsult(id);
+      loadConsultations();
+    };
   };
   window._reply = async (id) => {
     const text = document.getElementById('cd-input').value.trim();

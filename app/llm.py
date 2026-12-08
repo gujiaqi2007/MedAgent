@@ -289,3 +289,47 @@ def call_llm(
 def enhance(user_text: str, rule_result: dict, user_context: dict | None = None) -> dict | None:
     """兼容旧接口：等价于 call_llm(user_text, rule_result, user_context)。"""
     return call_llm(user_text, rule_result, user_context)
+
+
+def _chat_raw(system: str, user: str, *, max_tokens: int = 2000, temperature: float = 0.3) -> str | None:
+    """通用单轮对话：返回纯文本；未启用或无网络时返回 None。"""
+    if not enabled():
+        return None
+    try:
+        return _chat({
+            "model": config.DEEPSEEK_MODEL,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        })
+    except Exception as e:  # noqa: BLE001
+        print(f"[llm] raw chat failed: {e}")
+        return None
+
+
+def medical_analysis(context: str) -> str | None:
+    """按生理系统对患者多项数据做综合分析，输出辅助判断与诊疗建议。"""
+    system = (
+        "你是一名经验丰富的临床医生助手。请基于提供的患者数据，从不同生理系统角度"
+        "（心血管、呼吸、消化、内分泌与代谢、泌尿、神经、骨骼肌肉等）逐项分析，"
+        "综合多项指标、病史与近期症状，给出科学、谨慎的辅助判断与进一步诊疗建议。\n"
+        "要求：\n"
+        "1. 按生理系统分节，每节写「数据依据 → 判断 → 建议」；\n"
+        "2. 只基于给定数据，不要臆造；\n"
+        "3. 结尾必须注明：仅供辅助参考，不能替代医生诊断，不能开具处方。"
+    )
+    return _chat_raw(system, context, max_tokens=3000, temperature=0.2)
+
+
+def summarize_history(context: str) -> str | None:
+    """把患者历史信息提炼为面向医生的结构化摘要。"""
+    system = (
+        "你是医疗信息摘要助手。请把患者的往期对话、已完成事项、上传数据、与健康助手的沟通记录等"
+        "历史信息，提炼为一份面向医生的结构化摘要，包含：\n"
+        "① 现状要点；② 重点异常；③ 值得关注的趋势；④ 建议的下一步。\n"
+        "语言简洁专业，分点列出，350 字以内。"
+    )
+    return _chat_raw(system, context, max_tokens=1200, temperature=0.2)

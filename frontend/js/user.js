@@ -175,20 +175,52 @@
   }
   window._openMyConsult = async (id) => {
     const r = await API.get('/api/consultations/' + id);
-    document.getElementById('consult-box').innerHTML = `
-      <div class="chat-box" style="height:220px;overflow:auto">
-        ${r.messages.map(m => `<div class="msg ${m.role === 'doctor' ? 'ai' : 'me'}"><div class="avatar">${m.role === 'doctor' ? '🩺' : '🙂'}</div><div class="bubble">${esc(m.text)}</div></div>`).join('')}
-      </div>
-      <button class="btn ghost sm" onclick="window._backConsult()">返回列表</button>`;
+    const msgs = r.messages.map(m => `<div class="msg ${m.role === 'doctor' ? 'ai' : 'me'}"><div class="avatar">${m.role === 'doctor' ? '🩺' : '🙂'}</div><div class="bubble">${esc(m.text || '')}${m.image ? `<img class="img-msg" src="${m.image}">` : ''}</div></div>`).join('');
+    const bd = openModal('图文问诊 · ' + (r.consultation.subject || ''), `
+      <div class="chat-box" style="height:360px;overflow:auto">${msgs || '<div class="muted small">暂无消息</div>'}</div>
+      <div class="chat-input">
+        <input type="file" id="cu-file" accept="image/*" style="display:none">
+        <button class="mic" id="cu-imgbtn" title="上传图片">🖼️</button>
+        <input id="cu-input" placeholder="补充说明…">
+        <button class="btn primary" id="cu-send">发送</button>
+      </div>`, { lg: true });
+    let imgData = '';
+    bd.querySelector('#cu-imgbtn').onclick = () => bd.querySelector('#cu-file').click();
+    bd.querySelector('#cu-file').onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => { imgData = rd.result; toast('图片已添加', 'info'); };
+      rd.readAsDataURL(f);
+    };
+    bd.querySelector('#cu-send').onclick = async () => {
+      const text = bd.querySelector('#cu-input').value.trim();
+      if (!text && !imgData) return;
+      await API.post('/api/consultations/' + id + '/messages', { text, image: imgData || undefined });
+      toast('已发送', 'ok');
+      bd.remove();
+      window._openMyConsult(id);
+      loadConsult();
+    };
   };
   window._backConsult = () => loadConsult();
+  let consultImgData = '';
+  document.getElementById('consult-imgbtn').onclick = () => document.getElementById('consult-file').click();
+  document.getElementById('consult-file').onchange = (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => { consultImgData = rd.result; toast('图片已添加，点击发起问诊即可', 'info'); };
+    rd.readAsDataURL(f);
+  };
   document.getElementById('consult-send').onclick = async () => {
     const msg = document.getElementById('consult-msg').value.trim();
-    if (!msg) return;
+    if (!msg && !consultImgData) return;
     try {
-      await API.post('/api/consultations', { user_id: currentUserId(), subject: '健康咨询', message: msg });
+      await API.post('/api/consultations', { user_id: currentUserId(), subject: '健康咨询', message: msg, image: consultImgData || undefined });
       toast('已发起问诊，等待医生回复', 'ok');
       document.getElementById('consult-msg').value = '';
+      consultImgData = '';
       loadConsult();
     } catch (e) { toast('发起失败：' + e.message, 'err'); }
   };

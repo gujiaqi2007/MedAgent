@@ -275,6 +275,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     add("reminders", "source", "TEXT")
     add("reminders", "created_by", "TEXT")
     add("devices", "device_type", "TEXT")
+    # 医生端增强：病人描述/排序/病情分类、问诊图片、对话标签、问诊总结
+    add("users", "description", "TEXT")
+    add("users", "sort_order", "INTEGER DEFAULT 0")
+    add("users", "disease_category", "TEXT")
+    add("consultation_messages", "image", "TEXT")
+    add("symptom_sessions", "tag", "TEXT")
+    add("consultations", "summary", "TEXT")
 
 
 def query(sql: str, params: tuple = ()) -> list[dict]:

@@ -2,7 +2,7 @@
 import pathlib
 import re
 
-VERSION = "20261108"
+VERSION = "20261208"
 ROOT = pathlib.Path(r"E:\MedAgent\frontend")
 
 pattern = re.compile(r'(?<=["\'])(/static/(?:css|js)/[^"\']+)(?=["\'])')
@@ -10,9 +10,7 @@ pattern = re.compile(r'(?<=["\'])(/static/(?:css|js)/[^"\']+)(?=["\'])')
 
 def add_version(html: str) -> str:
     def repl(m: re.Match) -> str:
-        url = m.group(1)
-        if "?v=" in url:
-            return url
+        url = m.group(1).split("?")[0]
         return f"{url}?v={VERSION}"
 
     return pattern.sub(repl, html)

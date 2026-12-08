@@ -284,3 +284,15 @@ function renderHero(role) {
   hero.innerHTML = `<div><h1>${conf.title}</h1><p>${conf.sub}</p></div><div class="big-emoji">${conf.emoji}</div>`;
   content.insertBefore(hero, content.firstChild);
 }
+
+/* 通用弹窗：点击背景或 × 关闭 */
+function openModal(title, html, opts) {
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  const lg = (opts && opts.lg) ? ' lg' : '';
+  bd.innerHTML = `<div class="modal${lg}"><div class="modal-head"><h3>${esc(title)}</h3><button class="modal-close">×</button></div><div class="modal-body">${html}</div></div>`;
+  bd.querySelector('.modal-close').onclick = () => bd.remove();
+  bd.addEventListener('click', (e) => { if (e.target === bd) bd.remove(); });
+  document.body.appendChild(bd);
+  return bd;
+}
