@@ -41,7 +41,11 @@
       `<option value="${u.id}" ${u.id === currentUserId() ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
     if (!list.some(u => u.id === currentUserId()) && list.length) setCurrentUserId(list[0].id);
   }
-  userSelect.onchange = () => { setCurrentUserId(userSelect.value); refresh(); };
+  userSelect.onchange = () => {
+    setCurrentUserId(userSelect.value);
+    refresh();
+    if (typeof window.refreshMemoryPanel === 'function') window.refreshMemoryPanel();
+  };
 
   async function refresh() {
     const uid = currentUserId();
@@ -193,15 +197,35 @@
     } catch (e) { toast('保存失败：' + e.message, 'err'); }
   };
 
-  genWeekly.onclick = async () => {
+  genWeekly.onclick = () => generateReport('weekly');
+  const genQuarterly = document.getElementById('gen-quarterly');
+  const genYearly = document.getElementById('gen-yearly');
+  if (genQuarterly) genQuarterly.onclick = () => generateReport('quarterly');
+  if (genYearly) genYearly.onclick = () => generateReport('yearly');
+
+  async function generateReport(type) {
     try {
-      const r = await API.weekly(currentUserId());
+      const r = await API.get('/api/reports/' + type + '?user_id=' + encodeURIComponent(currentUserId()));
       const rep = r.report;
+      const lt = rep.long_term || {};
+      const baselineLabel = esc(lt.baseline_label || '近 12 个月');
+      const comparisons = lt.comparison || [];
+      const digest = lt.memory_digest || [];
       reportBody.innerHTML = `
         <h3>${esc(rep.summary.label)}（${esc(rep.summary.period_start.slice(0, 10))} 至 ${esc(rep.summary.period_end.slice(0, 10))}）</h3>
         <p class="muted small">指标 ${rep.summary.metric_count} 项 · 异常 ${rep.summary.anomaly_count} 项</p>
+        ${lt.narrative ? `<div class="alert-item info"><div><div class="t">🧠 长期记忆摘要</div>
+          <div class="m">${esc(lt.narrative)}</div></div></div>` : ''}
         ${rep.anomalies.length ? `<h3>⚠️ 异常提醒</h3><table><tr><th>指标</th><th>最新值</th><th>参考区间</th></tr>
           ${rep.anomalies.map(a => `<tr><td>${esc(a.label)}</td><td><b style="color:#dc2626">${a.latest} ${esc(a.unit)}</b></td><td>${esc(a.reference)}</td></tr>`).join('')}</table>` : '<p class="small">未发现异常指标。</p>'}
+        ${comparisons.length ? `<h3>📊 与${baselineLabel}对比</h3>
+          <table><tr><th>指标</th><th>本周期均值</th><th>${baselineLabel}</th><th>变化</th></tr>
+          ${comparisons.slice(0, 6).map(c => `<tr><td>${esc(c.label)}</td><td><b>${c.current}</b> ${esc(c.unit)}</td>
+            <td>${c.baseline_used} ${esc(c.unit)}</td>
+            <td>${c.direction === '上升' ? '↑' : c.direction === '下降' ? '↓' : '→'} ${c.change_pct}%</td></tr>`).join('')}
+          </table>` : ''}
+        ${digest.length ? `<h3>🧠 关键既往记忆</h3><ul class="mem-digest">
+          ${digest.slice(0, 5).map(d => `<li><b>${esc((d.at || '').slice(0, 10))}</b> ${esc(d.kind_label || '')}：${esc(d.content)}</li>`).join('')}</ul>` : ''}
         <h3>指标明细</h3>
         <table><tr><th>指标</th><th>最新</th><th>均值</th><th>范围</th><th>趋势</th></tr>
           ${Object.keys(rep.summary.metrics).map(t => { const m = rep.summary.metrics[t];
@@ -211,7 +235,7 @@
       reportCard.style.display = 'block';
       reportCard.scrollIntoView({ behavior: 'smooth' });
     } catch (e) { toast('生成报告失败：' + e.message, 'err'); }
-  };
+  }
 
   (async function init() {
     try { await loadMe(); } catch (e) {}

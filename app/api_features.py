@@ -304,6 +304,11 @@ async def submit_depression(request: Request) -> JSONResponse:
         "INSERT INTO assessments(id,user_id,type,score,level,advice,created_at) VALUES(?,?,?,?,?,?,?)",
         (aid, user_id, "depression", result["score"], result["level"], result["advice"], db.now()),
     )
+    try:
+        from . import memory_extract
+        memory_extract.capture_assessment(user_id, result, aid)
+    except Exception as e:  # noqa: BLE001
+        print(f"[memory] capture_assessment failed: {e}")
     return _json({"ok": True, "result": result, "assessment_id": aid}, 201)
 
 

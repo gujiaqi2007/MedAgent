@@ -9,13 +9,16 @@
 
 ## 一、快速开始（本地运行）
 
-**环境要求**：Python 3.10+（建议 3.12）。
+**环境要求**：Python 3.10+（建议 3.12 / 3.13）。
 
 ### Windows（推荐）
 
-1. 双击 `run.bat`（或右键用 PowerShell 运行 `run.ps1`）。
-2. 首次运行会自动安装依赖（`starlette`、`uvicorn`、`pydantic`）。
+1. 双击 `start_demo.bat`。
+2. 首次运行会自动创建 `.venv` 并安装依赖（`starlette`、`uvicorn`）。
 3. 自动在浏览器打开 `http://127.0.0.1:8000`。
+4. 演示账号：`zhang` / `zhangson` / `lidoctor`，密码均为 `123456`。
+
+> 交付/演示的完整说明见 [docs/代码运行与操作说明.docx](docs/代码运行与操作说明.docx)（Word）或 [docs/代码运行与操作说明.md](docs/代码运行与操作说明.md)。
 
 ### 手动启动
 
@@ -59,6 +62,8 @@ python -m app.main
 - **可穿戴同步**：`/api/devices/sync` 支持真实推送或模拟拉取（华为手环等）。
 - **医嘱与日程**：医生开医嘱自动生成每日提醒；监护人可增/改/删日程。
 - **AI 语音**：TTS 文本规范化，`120` 读作「幺二零」、血压 `120/80` 读作「一百二十比八十」、手机号逐位读；可选接入 OpenAI 兼容 TTS（`AI_VOICE_API_KEY`），未配置则回退浏览器语音。
+- **长期记忆（Memory Agent）**：面向数月到数年的慢病数据，自动抽取事件/事实/指标异常，按月/年/趋势压缩；对话与报告按「相关度 + 近因 + 重要度」检索既往记忆，在 1400 字预算内编排上下文；三个角色端都可在「🧠 Agent 长期记忆」面板查看、检索、预览上下文、整理与删除。默认演示数据生成 18 个月历史。详见 [docs/MEMORY_DESIGN.md](docs/MEMORY_DESIGN.md)。
+- **长期报告**：周报/月报之外新增季报、年报，自动对比 90 天 / 365 天 / 上一周期基线，并附关键既往记忆。
 - **商业化建议**：见 [docs/COMMERCIAL_FEATURES.md](docs/COMMERCIAL_FEATURES.md)。
 
 ---
@@ -73,19 +78,29 @@ MedAgent/
 │   ├── database.py           # SQLite 存储与 schema
 │   ├── triage.py             # 分诊规则引擎（红/黄/绿）
 │   ├── advice.py             # 生活/饮食建议引擎
-│   ├── reports.py            # 周报/月报生成与 FHIR 导出
+│   ├── reports.py            # 周/月/季/年报告 + 长期基线 + FHIR 导出
+│   ├── memory.py             # 长期记忆：写入/检索/上下文编排/会话压缩
+│   ├── memory_extract.py     # 记忆抽取、月度/年度/趋势整理、遗忘
+│   ├── api_memory.py         # 记忆 API（查看/检索/上下文预览/整理/删除）
 │   ├── alerts.py             # 告警与通知中心
 │   ├── reminders.py          # 医嘱/测量提醒 + 调度线程
-│   ├── seed.py               # 演示数据
+│   ├── seed.py               # 演示数据（默认 18 个月历史 + 事件 + 记忆）
 │   └── data/triage_rules.json # 医学分诊规则（可维护、版本化）
+├── tests/                    # 记忆/报告/接口自动化测试
+├── docs/MEMORY_DESIGN.md     # 长期记忆机制设计文档
+├── docs/代码运行与操作说明.docx / .pdf / .md  # 交付与演示说明书
 ├── frontend/                 # 前端（原生 HTML/CSS/JS，无构建）
 │   ├── index.html / user.html / guardian.html / doctor.html
 │   ├── css/style.css
-│   └── js/{api,charts,common,user,guardian,doctor}.js
-├── data/                     # 运行时生成：medagent.db
+│   └── js/{api,charts,common,user,guardian,doctor,memory}.js
+├── data/medagent.db          # 预置 18 个月演示数据库
 ├── BASELINE.md               # 项目基线文档
 ├── requirements.txt
-└── run.bat / run.ps1         # 一键启动器
+├── start_demo.bat            # 一键启动（推荐）
+├── reset_demo.bat            # 重置演示数据
+├── run_tests.bat             # 一键跑测试
+├── run.bat / run.ps1         # 旧版启动器（使用系统 Python）
+└── README_先看我.txt          # 交付包快速说明
 ```
 
 ---
@@ -103,11 +118,18 @@ MedAgent/
 | POST | `/api/alerts/{id}/ack` | 确认告警 |
 | GET | `/api/reminders` | 提醒与今日待办 |
 | POST | `/api/reminders/{id}/take` | 记录执行 |
-| GET | `/api/reports/weekly` · `/monthly` | 生成周/月报 |
-| GET | `/api/reports/{type}/export` | 导出 FHIR/JSON |
+| GET | `/api/reports/weekly` · `/monthly` · `/quarterly` · `/yearly` | 生成周期报告（含长期基线/记忆摘要） |
+| GET | `/api/reports/{type}/export` | 导出 FHIR/JSON（含 longTerm / memoryDigest） |
 | GET | `/api/guardian/dashboard` | 监护人仪表盘 |
 | GET | `/api/doctor/overview` | 医生视图 |
 | GET/POST | `/api/users` · `/api/users/{id}` | 使用者档案 |
+| GET/POST | `/api/memory` | 查看 / 新增长期记忆 |
+| GET | `/api/memory/profile` | 长期画像与记忆统计 |
+| GET | `/api/memory/context` | 预览本轮进入大模型的记忆上下文 |
+| POST | `/api/memory/search` | 混合检索（返回 score/why） |
+| POST | `/api/memory/consolidate` | 手动整理月度/年度/趋势小结 |
+| DELETE | `/api/memory/{id}` | 删除记忆（软删除，可 `?hard=1`） |
+| POST | `/api/seed/history` | 为已有演示库补齐 18 个月历史 |
 
 完整接口列表见 `app/main.py`。
 
@@ -161,11 +183,35 @@ AI 是**可选增强**：只优化回答措辞，风险级别、是否拨打 120
 
 ---
 
+## 六·补二、长期记忆机制（v1.1 新增）
+
+面向「老人 + 慢病」的长期使用场景，系统会把健康数据组织成**可检索、可解释、可遗忘**的记忆：
+
+- **记忆分层**：长期事实（过敏/慢病/长期用药）、健康事件（主诉/跌倒/就诊/告警）、指标观察（超参考读数）、阶段小结（月/年/趋势）、长期画像；
+- **写入**：对话自动抽取主诉与自述指标；指标异常只记超参考项（12 小时去重）；报告/医嘱/筛查自动留痕；
+- **检索**：`0.55×相关度 + 0.20×近因 + 0.15×重要度 + 0.10×类型先验`，每条返回 `score` 与 `why`；
+- **上下文**：四层编排（档案 → 近期小结 → 相关记忆 → 当前快照），默认 1400 字预算；长会话自动压缩早期内容；
+- **报告**：季报/年报自动对比 90 天 / 365 天 / 上一周期基线，附关键既往记忆；
+- **透明可控**：三个角色端都有「🧠 Agent 长期记忆」面板，可检索、预览上下文、手动整理、删除。
+
+首次启动默认生成 18 个月演示历史（540 天、约 3600 条指标）。
+已有数据库升级后，可执行一次：
+
+```powershell
+Invoke-RestMethod -Uri http://127.0.0.1:8000/api/seed/history -Method Post -Body '{}' -ContentType 'application/json'
+```
+
+更完整的设计、打分公式、API 与演示脚本见 [docs/MEMORY_DESIGN.md](docs/MEMORY_DESIGN.md)；
+面向指导老师的改造说明见 [docs/CHANGELOG_MEMORY.md](docs/CHANGELOG_MEMORY.md)。
+
+---
+
 ## 七、已知限制（MVP）
 
 - 语音依赖浏览器 Web Speech API（Chrome/Edge 体验最佳，需联网）。
 - 短信/电话通知为模拟，未接入真实运营商。
 - 华为手环等真实设备数据以 `/api/devices/sync` 接口模拟接收。
+- 长期记忆当前使用词法级混合检索（中文二元组 + IDF + 近因/重要度），尚未接入向量库；同义改写能力有限，后续可平滑替换为 embedding 检索。
 - 分诊规则为通用健康教育的演示版本，正式使用前需医学专业人士审核。
 
 ---

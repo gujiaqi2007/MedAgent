@@ -53,6 +53,11 @@
   }
 
   function addAgent(r) {
+    const mem = r.memory || {};
+    const snippets = (mem.recalled || []).slice(0, 2).map(x => esc(x.snippet)).join('；');
+    const memLine = mem.used
+      ? `<div class="muted small" style="margin-top:8px">🧠 已调取 ${mem.used} 条长期记忆${snippets ? '：' + snippets : ''}</div>`
+      : '';
     const d = document.createElement('div');
     d.className = 'msg ai';
     d.innerHTML = `<div class="avatar">🤖</div>
@@ -61,6 +66,7 @@
         ${r.plain ? `<div class="plain">${esc(r.plain)}</div>` : ''}
         ${r.advice ? `<div class="advice">${renderMarkdown(r.advice)}</div>` : ''}
         ${r.source ? `<div class="src">依据：${esc(r.source)}</div>` : ''}
+        ${memLine}
         <div class="followups"></div>
       </div>`;
     chatBox.appendChild(d);
@@ -82,6 +88,7 @@
       if (r.suggest_120) toast('已建议立即拨打 120，请尽快处理', 'err');
       if (r.notified_guardian) toast('已通知监护人', 'info');
       loadDue();
+      if (typeof window.refreshMemoryPanel === 'function') setTimeout(() => window.refreshMemoryPanel(), 400);
     } catch (e) {
       toast('发送失败：' + e.message, 'err');
     } finally {

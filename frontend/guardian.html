@@ -18,6 +18,8 @@
         <div class="row">
           <select id="user-select" style="width:170px"></select>
           <button class="btn ghost" id="gen-weekly">生成周报</button>
+          <button class="btn ghost" id="gen-quarterly">季度报告</button>
+          <button class="btn ghost" id="gen-yearly">年度报告</button>
         </div>
       </div>
 
@@ -101,6 +103,11 @@
           <div id="charts"></div>
         </div>
 
+        <div class="card" id="sec-memory">
+          <h2>🧠 Agent 长期记忆 <span class="badge blue">可检索 · 可删除</span></h2>
+          <div id="memory-panel" class="small muted">加载中…</div>
+        </div>
+
         <div class="card" id="report-card" style="display:none">
           <h2>📄 健康报告</h2>
           <div id="report-body"></div>
@@ -113,5 +120,6 @@
   <script src="/static/js/charts.js?v=20261208c"></script>
   <script src="/static/js/common.js?v=20261208c"></script>
   <script src="/static/js/guardian.js?v=20261208c"></script>
+  <script src="/static/js/memory.js?v=20261208c"></script>
 </body>
 </html>

@@ -46,7 +46,12 @@
       `<option value="${u.id}" ${u.id === currentUserId() ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
     if (!list.some(u => u.id === currentUserId()) && list.length) setCurrentUserId(list[0].id);
   }
-  userSelect.onchange = () => { setCurrentUserId(userSelect.value); renderPatientSwitcher(); refresh(); };
+  userSelect.onchange = () => {
+    setCurrentUserId(userSelect.value);
+    renderPatientSwitcher();
+    refresh();
+    if (typeof window.refreshMemoryPanel === 'function') window.refreshMemoryPanel();
+  };
 
   async function refresh() {
     const d = await API.doctorOverview(currentUserId());
@@ -67,10 +72,21 @@
       : '<div class="muted small">暂无医嘱。</div>';
 
     const rep = d.weekly.summary;
+    const lt = d.weekly.long_term || {};
+    const comparisons = lt.comparison || [];
+    const digest = lt.memory_digest || [];
     reportBody.innerHTML = `
       <p class="muted small">${esc(rep.period_start.slice(0, 10))} 至 ${esc(rep.period_end.slice(0, 10))} · 指标 ${rep.metric_count} 项 · 异常 ${rep.anomaly_count} 项</p>
+      ${lt.narrative ? `<div class="alert-item info"><div><div class="t">🧠 长期记忆摘要</div>
+        <div class="m">${esc(lt.narrative)}</div></div></div>` : ''}
       ${d.weekly.anomalies.length ? `<table><tr><th>指标</th><th>最新值</th><th>参考</th></tr>
         ${d.weekly.anomalies.map(a => `<tr><td>${esc(a.label)}</td><td><b style="color:#dc2626">${a.latest} ${esc(a.unit)}</b></td><td>${esc(a.reference)}</td></tr>`).join('')}</table>` : '<p class="small">未发现异常。</p>'}
+      ${comparisons.length ? `<h3>与${esc(lt.baseline_label || '近 12 个月')}对比</h3>
+        <table><tr><th>指标</th><th>本周期</th><th>基线</th><th>变化</th></tr>
+        ${comparisons.slice(0, 5).map(c => `<tr><td>${esc(c.label)}</td><td><b>${c.current}</b> ${esc(c.unit)}</td>
+          <td>${c.baseline_used} ${esc(c.unit)}</td><td>${c.direction} ${c.change_pct}%</td></tr>`).join('')}</table>` : ''}
+      ${digest.length ? `<h3>🧠 关键既往记忆</h3><ul class="mem-digest">
+        ${digest.slice(0, 4).map(x => `<li><b>${esc((x.at || '').slice(0, 10))}</b> ${esc(x.kind_label || '')}：${esc(x.content)}</li>`).join('')}</ul>` : ''}
       <h3>生活建议</h3><ul class="small">${d.weekly.advice.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
       <p class="muted small">居家监测数据，供医生参考，不构成诊断。</p>`;
 
@@ -113,6 +129,7 @@
     const c = document.querySelector('.content');
     if (c) c.scrollTop = 0;
     refresh();
+    if (typeof window.refreshMemoryPanel === 'function') window.refreshMemoryPanel();
   };
 
   function renderPatientSwitcher() {

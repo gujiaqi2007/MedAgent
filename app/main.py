@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import threading
 import webbrowser
@@ -21,12 +22,15 @@ from . import alerts
 from . import auth
 from . import config
 from . import database as db
+from . import memory
+from . import memory_extract
 from . import reminders
 from . import reports
 from . import seed as seed_mod
 from . import triage
 from . import voice
 from .api_features import feature_routes
+from .api_memory import memory_routes
 
 
 # ---------- 工具 ----------
@@ -86,6 +90,11 @@ async def health(_: Request) -> Response:
             "js/api.js": ok("js/api.js"),
         },
         "ai_enabled": bool(config.DEEPSEEK_API_KEY),
+        "memory": {
+            "auto_consolidate": bool(config.MEMORY_AUTO_CONSOLIDATE),
+            "context_chars": config.MEMORY_CONTEXT_CHARS,
+            "total": db.query_one("SELECT COUNT(*) AS c FROM memories WHERE status='active'")["c"],
+        },
     })
 
 
@@ -261,6 +270,14 @@ async def add_metrics(request: Request) -> Response:
              m.get("quality", "valid")),
         )
         inserted += 1
+        if ref:
+            try:
+                memory_extract.observe_metric(
+                    user_id, mtype, float(value), m.get("unit") or ref.get("unit", ""),
+                    measured_at=m.get("measured_at"),
+                )
+            except Exception as e:  # noqa: BLE001
+                print(f"[memory] observe_metric failed: {e}")
     return _json({"ok": True, "inserted": inserted}, 201)
 
 
@@ -317,6 +334,15 @@ async def sync_device(request: Request) -> Response:
                      m.get("measured_at") or db.now(), "device", "valid"),
                 )
                 inserted += 1
+                if ref:
+                    try:
+                        memory_extract.observe_metric(
+                            user_id, m["type"], float(m["value"]),
+                            m.get("unit") or ref.get("unit", ""),
+                            measured_at=m.get("measured_at"),
+                        )
+                    except Exception as e:  # noqa: BLE001
+                        print(f"[memory] observe_metric failed: {e}")
     elif body.get("simulate", True):
         rng = random.Random()
         now = datetime.now().replace(second=0, microsecond=0)
@@ -350,9 +376,19 @@ async def chat(request: Request) -> Response:
         if session:
             transcript = db.loads(session["transcript"], [])
 
+    # 本轮之前的对话（用于摘要 + 最近几轮），避免把整段历史无限塞进模型
+    prior = list(transcript)
+    summary_row = memory.get_session_summary(session_id) if session_id else None
+    history = memory.working_history(
+        prior, summary=(summary_row or {}).get("summary", ""), max_chars=800
+    )
+    # 长期记忆编排：档案 + 月度/年度小结 + 与本次主诉相关的既往事件 + 当前数据快照
+    mem_ctx = memory.build_context(
+        user_id, query=message, budget_chars=config.MEMORY_CONTEXT_CHARS,
+        exclude_refs={session_id} if session_id else None,
+    )
+
     transcript.append({"role": "user", "text": message})
-    # 会话历史（不含本轮）：供分诊做跨句安全兜底，但不稀释当前主诉
-    history = " ".join(t["text"] for t in transcript[:-1] if t["role"] == "user")
 
     # 组装用户上下文，供 LLM 生成个性化措辞（风险判定仍由本地规则决定）
     user = db.query_one(
@@ -367,7 +403,15 @@ async def chat(request: Request) -> Response:
         "allergies": db.loads(user.get("allergies"), []) if user else [],
         "current_medications": db.loads(user.get("current_medications"), []) if user else [],
     }
-    result = triage.triage_with_llm(message, user_context, history)
+    result = triage.triage_with_llm(message, user_context, history, memory_context=mem_ctx["text"])
+    # 离线 / 未启用大模型时，规则回答不会主动提记忆；补一句「我还记得……」让长期记忆可见可用。
+    # 红色情况保持急救指令优先，不追加记忆，避免冲淡处置动作。
+    if not result.get("llm_enhanced") and result.get("level") != "red":
+        note = memory.recall_note(mem_ctx)
+        if note:
+            result = dict(result)
+            result["advice"] = (result.get("advice") or "").rstrip() + "\n\n" + note
+            result["memory_note"] = note
     transcript.append({"role": "agent", "text": result["advice"]})
 
     notified = 0
@@ -389,6 +433,19 @@ async def chat(request: Request) -> Response:
          result["level"], db.dumps({"condition": result.get("matched_condition_id", "")}),
          result["advice"], notified, result.get("name", "")),
     )
+    # 写入长期记忆 + 会话过长时压缩早期内容（失败不影响本轮回答）
+    try:
+        memory_extract.capture_chat(user_id, message, result, session_id=session_id)
+        memory.maybe_summarize_session(session_id, user_id, transcript)
+    except Exception as e:  # noqa: BLE001
+        print(f"[memory] capture_chat failed: {e}")
+
+    recalled_items = [it for it in mem_ctx["items"] if it.get("id")]
+    recalled_items.sort(key=lambda x: (x.get("kind") == "summary", x.get("score") or 0))
+    recalled = [
+        {"at": it.get("at"), "kind": it.get("kind_label"), "snippet": (it.get("text") or "")[:32]}
+        for it in recalled_items[:3]
+    ]
     return _json({
         "session_id": session_id,
         "triage_level": result["level"],
@@ -408,6 +465,15 @@ async def chat(request: Request) -> Response:
         "match_layer": result.get("match_layer", ""),
         "llm_enhanced": bool(result.get("llm_enhanced", False)),
         "tag": result.get("name", ""),
+        "memory_note": result.get("memory_note", ""),
+        "memory": {
+            "used": len([it for it in mem_ctx["items"] if it.get("id")]),
+            "chars": mem_ctx["chars"],
+            "approx_tokens": mem_ctx["approx_tokens"],
+            "counts": mem_ctx["counts"],
+            "session_compacted": bool(summary_row),
+            "recalled": recalled,
+        },
     })
 
 
@@ -541,7 +607,12 @@ async def create_order(request: Request) -> Response:
         detail=f"{body.get('medication','')} {body.get('dosage','')} {body.get('frequency','')}".strip(),
         cron=cron,
     )
-    return _json({"ok": True, "order": db.query_one("SELECT * FROM orders WHERE id=?", (oid,))}, 201)
+    order = db.query_one("SELECT * FROM orders WHERE id=?", (oid,))
+    try:
+        memory_extract.capture_order(order)
+    except Exception as e:  # noqa: BLE001
+        print(f"[memory] capture_order failed: {e}")
+    return _json({"ok": True, "order": order}, 201)
 
 
 async def stop_order(request: Request) -> Response:
@@ -571,12 +642,31 @@ async def monthly_report(request: Request) -> Response:
     return _json({"report": reports.generate_report(user_id, "monthly")})
 
 
+async def periodic_report(request: Request) -> Response:
+    """季报 / 年报 / 任意已支持类型：都会带上长期基线、症状史与记忆摘要。"""
+    user_id = request.query_params.get("user_id")
+    rtype = request.path_params.get("type", "weekly")
+    if not user_id:
+        return _json({"error": "缺少 user_id"}, 400)
+    if rtype not in reports.DAYS:
+        return _json({"error": "不支持的周期类型"}, 400)
+    return _json({"report": reports.generate_report(user_id, rtype)})
+
+
 async def export_report(request: Request) -> Response:
     user_id = request.query_params.get("user_id")
     rtype = request.path_params["type"]
-    if not user_id or rtype not in ("weekly", "monthly"):
+    if not user_id or rtype not in reports.DAYS:
         return _json({"error": "参数错误"}, 400)
     return _json({"export": reports.export_report(user_id, rtype)})
+
+
+async def seed_history(request: Request) -> Response:
+    """为已有演示库补齐长期历史（指标 + 事件 + 记忆），幂等。"""
+    body = await _body(request)
+    result = seed_mod.seed_history(body.get("user_id") or seed_mod.DEMO_USER_ID,
+                                   body.get("days"))
+    return _json({"ok": True, **result})
 
 
 # ---------- 仪表盘 ----------
@@ -654,6 +744,7 @@ def _html(page: str) -> FileResponse:
 routes = [
     Route("/api/health", health),
     Route("/api/seed", do_seed, methods=["POST"]),
+    Route("/api/seed/history", seed_history, methods=["POST"]),
 
     Route("/api/auth/register", register, methods=["POST"]),
     Route("/api/auth/login", login, methods=["POST"]),
@@ -690,6 +781,7 @@ routes = [
 
     Route("/api/reports/weekly", weekly_report, methods=["GET"]),
     Route("/api/reports/monthly", monthly_report, methods=["GET"]),
+    Route("/api/reports/{type}", periodic_report, methods=["GET"]),
     Route("/api/reports/{type}/export", export_report, methods=["GET"]),
 
     Route("/api/guardian/dashboard", guardian_dashboard, methods=["GET"]),
@@ -707,6 +799,7 @@ routes = [
 ]
 
 routes += [Route(path, handler, methods=methods) for path, handler, methods in feature_routes]
+routes += [Route(path, handler, methods=methods) for path, handler, methods in memory_routes]
 
 class StaticNoCacheMiddleware:
     """强制静态资源重新校验，避免浏览器缓存旧 CSS/JS。"""
@@ -734,6 +827,7 @@ app.mount("/static", StaticFiles(directory=str(config.FRONTEND_DIR)), name="stat
 
 db.get_conn()
 reminders.start_scheduler()
+memory_extract.start_consolidator()
 
 
 def _ensure_demo_data() -> None:
@@ -767,5 +861,6 @@ if __name__ == "__main__":
     print(" 请先访问上面的自检接口，确认服务与前端文件正常。")
     print("=" * 56)
 
-    threading.Timer(1.0, _open_browser).start()
+    if os.environ.get("MEDAGENT_NO_BROWSER") != "1":
+        threading.Timer(1.0, _open_browser).start()
     uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="info")

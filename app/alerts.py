@@ -20,7 +20,16 @@ def create_alert(user_id: str, *, severity: str, title: str, message: str,
         (alert_id, user_id, type_, severity, title, message, "pending", db.now()),
     )
     _dispatch(alert_id, user_id, severity, title, message, channels or ["in_app"])
-    return get_alert(alert_id)
+    alert = get_alert(alert_id)
+    # 告警同时写入长期记忆：红色/黄色事件在以后对话与报告中可被检索到。
+    # 普通的「到点提醒」属于操作噪声，不写记忆，避免记忆面板被提醒刷屏。
+    if not (type_ == "reminder" and severity == "info"):
+        try:
+            from . import memory_extract
+            memory_extract.capture_alert(alert)
+        except Exception as e:  # noqa: BLE001 - 记忆写入失败不影响告警主流程
+            print(f"[memory] capture_alert failed: {e}")
+    return alert
 
 
 def _dispatch(alert_id, user_id, severity, title, message, channels):

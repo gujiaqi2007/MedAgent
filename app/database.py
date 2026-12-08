@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from . import config
 
@@ -232,6 +233,55 @@ CREATE TABLE IF NOT EXISTS assessments (
     advice TEXT,
     created_at TEXT
 );
+
+-- ===== 长期记忆（Memory Agent） =====
+-- kind: fact(稳定事实) / episode(情景事件) / observation(指标观察) / summary(周期小结) / profile(长期画像)
+-- category: symptom / metric / metric_anomaly / medication / visit / fall / mood / preference / alert / report / care ...
+CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    category TEXT,
+    content TEXT NOT NULL,
+    data TEXT,
+    tags TEXT,
+    importance REAL DEFAULT 0.5,
+    confidence REAL DEFAULT 0.8,
+    source TEXT,
+    source_ref TEXT,
+    occurred_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_accessed_at TEXT,
+    access_count INTEGER DEFAULT 0,
+    expires_at TEXT,
+    status TEXT DEFAULT 'active',
+    dedupe_key TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_memories_user_time ON memories(user_id, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_memories_user_kind ON memories(user_id, kind, status);
+CREATE INDEX IF NOT EXISTS idx_memories_user_cat ON memories(user_id, category);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memories_dedupe ON memories(user_id, dedupe_key)
+    WHERE dedupe_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS session_summaries (
+    session_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    summary TEXT,
+    turns INTEGER DEFAULT 0,
+    char_count INTEGER DEFAULT 0,
+    created_at TEXT,
+    updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS memory_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id TEXT,
+    user_id TEXT NOT NULL,
+    action TEXT,
+    detail TEXT,
+    created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_memory_events_user ON memory_events(user_id, created_at);
 """
 
 _conn: sqlite3.Connection | None = None
@@ -318,3 +368,17 @@ def loads(text, default=None):
         return json.loads(text)
     except (ValueError, TypeError):
         return default
+
+
+def use_database(path: str | Path) -> None:
+    """切换数据库文件（测试 / 多实例部署用），并重建连接与 schema。"""
+    global _conn
+    with _lock:
+        if _conn is not None:
+            try:
+                _conn.close()
+            except sqlite3.Error:
+                pass
+            _conn = None
+        config.DB_PATH = Path(path)
+        get_conn()
