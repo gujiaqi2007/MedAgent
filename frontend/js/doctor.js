@@ -25,6 +25,7 @@
   const summaryBtn = document.getElementById('summary-btn');
   const tagsBox = document.getElementById('tags-box');
   const historyBox = document.getElementById('history-box');
+  const patientSwitcherEl = document.getElementById('patient-switcher');
   let cachedPatients = [];
 
   const REFS = {
@@ -45,7 +46,7 @@
       `<option value="${u.id}" ${u.id === currentUserId() ? 'selected' : ''}>${esc(u.name)}</option>`).join('');
     if (!list.some(u => u.id === currentUserId()) && list.length) setCurrentUserId(list[0].id);
   }
-  userSelect.onchange = () => { setCurrentUserId(userSelect.value); refresh(); };
+  userSelect.onchange = () => { setCurrentUserId(userSelect.value); renderPatientSwitcher(); refresh(); };
 
   async function refresh() {
     const d = await API.doctorOverview(currentUserId());
@@ -90,8 +91,9 @@
     try {
       const r = await API.get('/api/patients');
       cachedPatients = r.patients;
+      renderPatientSwitcher();
       patientListEl.innerHTML = r.patients.length
-        ? r.patients.map(p => `<div class="alert-item ${p.anomalies > 0 ? 'red' : 'info'}" style="margin-bottom:8px">
+        ? r.patients.map(p => `<div class="alert-item ${p.anomalies > 0 ? 'red' : 'info'}${p.user_id === currentUserId() ? ' on' : ''}" style="margin-bottom:8px">
             <div>
               <div class="t">${esc(p.name)} ${p.disease_category ? `<span class="badge blue">${esc(p.disease_category)}</span>` : ''} <span class="badge gray">优先级 ${p.sort_order || 0}</span></div>
               ${p.description ? `<div class="m">${esc(p.description)}</div>` : ''}
@@ -105,7 +107,24 @@
         : '<div class="muted small">暂无患者。</div>';
     } catch (e) { patientListEl.textContent = '加载失败'; }
   }
-  window._pickPatient = (id) => { setCurrentUserId(id); refresh(); };
+  window._pickPatient = (id) => {
+    setCurrentUserId(id);
+    renderPatientSwitcher();
+    const c = document.querySelector('.content');
+    if (c) c.scrollTop = 0;
+    refresh();
+  };
+
+  function renderPatientSwitcher() {
+    const cur = currentUserId();
+    patientSwitcherEl.innerHTML = cachedPatients.length
+      ? cachedPatients.map(p => {
+          const dot = p.anomalies > 0 ? 'red' : 'green';
+          const on = p.user_id === cur ? ' on' : '';
+          return `<span class="patient-chip${on}" onclick="window._pickPatient('${p.user_id}')"><span class="dot ${dot}"></span>${esc(p.name)}<span style="font-size:11px;opacity:.8">异常 ${p.anomalies}</span></span>`;
+        }).join('')
+      : '<span class="muted small">暂无患者</span>';
+  }
 
   window._editPatient = (id) => {
     const p = cachedPatients.find(x => x.user_id === id) || {};

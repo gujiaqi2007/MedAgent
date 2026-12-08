@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>医生工作台 · 健康守护</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=20261208">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208b">
 </head>
 <body>
   <div class="app">
@@ -22,6 +22,14 @@
       </div>
 
       <div class="content">
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 style="margin:0">👥 患者切换</h2>
+            <span class="muted small" id="switcher-hint">点击患者进入其专属界面</span>
+          </div>
+          <div id="patient-switcher" class="small muted" style="margin-top:10px">加载中…</div>
+        </div>
+
         <div class="card">
           <h2>患者档案</h2>
           <div id="patient-info" class="small"></div>
@@ -104,9 +112,9 @@
     </div>
   </div>
 
-  <script src="/static/js/api.js?v=20261208"></script>
-  <script src="/static/js/charts.js?v=20261208"></script>
-  <script src="/static/js/common.js?v=20261208"></script>
-  <script src="/static/js/doctor.js?v=20261208"></script>
+  <script src="/static/js/api.js?v=20261208b"></script>
+  <script src="/static/js/charts.js?v=20261208b"></script>
+  <script src="/static/js/common.js?v=20261208b"></script>
+  <script src="/static/js/doctor.js?v=20261208b"></script>
 </body>
 </html>

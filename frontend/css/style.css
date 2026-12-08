@@ -350,3 +350,18 @@ tr:hover td { background: #fafcff; }
 .sys-block { border-left: 3px solid var(--brand); background: #f8faff; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
 .sys-block h4 { margin: 0 0 4px; font-size: 14px; }
 .sys-block p { margin: 2px 0; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; }
+
+/* ---------- 医生端患者切换 ---------- */
+.patient-chip {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid var(--line); cursor: pointer; margin: 0 8px 8px 0; font-size: 13.5px;
+  background: #fff; color: var(--ink-2); transition: all .12s ease;
+}
+.patient-chip:hover { border-color: var(--brand); }
+.patient-chip.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
+.patient-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; flex: none; }
+.patient-chip .dot.red { background: #ef4444; }
+.patient-chip .dot.yellow { background: #f59e0b; }
+.patient-chip .dot.green { background: #22c55e; }
+.patient-card.on { box-shadow: 0 0 0 2px var(--brand) inset; }
+.alert-item.on { box-shadow: 0 0 0 2px var(--brand) inset; }
