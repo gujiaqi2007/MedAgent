@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -95,6 +96,30 @@ async def delete_care_task(request: Request) -> JSONResponse:
     return _json({"ok": True})
 
 
+def _capture_consult_memory(user_id: str, text: str, role: str, cid: str) -> None:
+    """把图文问诊消息写入长期记忆：患者主诉与医生建议都可被后续分析/摘要检索。"""
+    text = (text or "").strip()
+    if len(text) < 4:
+        return
+    try:
+        from . import memory
+
+        if role == "doctor":
+            memory.remember(
+                user_id, f"医生问诊建议：{text[:120]}", kind="episode",
+                category="consultation", importance=0.75, source="consultation",
+                source_ref=cid, tags=["医生建议"],
+            )
+        else:
+            memory.remember(
+                user_id, f"图文问诊主诉：{text[:120]}", kind="episode",
+                category="consultation", importance=0.6, source="consultation",
+                source_ref=cid, tags=["患者主诉"],
+            )
+    except Exception as e:  # noqa: BLE001
+        print(f"[memory] capture consultation failed: {e}")
+
+
 # ---------- 图文问诊 ----------
 async def list_consultations(request: Request) -> JSONResponse:
     user_id = request.query_params.get("user_id")
@@ -126,6 +151,7 @@ async def create_consultation(request: Request) -> JSONResponse:
             "INSERT INTO consultation_messages(consultation_id,role,text,image,created_at) VALUES(?,?,?,?,?)",
             (cid, "user", body.get("message", ""), body.get("image"), db.now()),
         )
+        _capture_consult_memory(user_id, body.get("message", ""), "user", cid)
     return _json({"ok": True, "consultation_id": cid}, 201)
 
 
@@ -155,6 +181,7 @@ async def reply_consultation(request: Request) -> JSONResponse:
         "INSERT INTO consultation_messages(consultation_id,role,text,image,created_at) VALUES(?,?,?,?,?)",
         (cid, role, body.get("text", ""), body.get("image"), db.now()),
     )
+    _capture_consult_memory(c["user_id"], body.get("text", ""), role, cid)
     status = "replied" if role == "doctor" else "pending"
     db.execute("UPDATE consultations SET status=?, updated_at=? WHERE id=?", (status, db.now(), cid))
     return _json({"ok": True})
@@ -479,6 +506,27 @@ def _latest_metrics(user_id: str) -> list[dict]:
     )
 
 
+def _metric_stats(user_id: str, days: int = 30) -> list[dict]:
+    """近 N 天按类型聚合：次数、最小/最大/均值、最后测量时间。"""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    return db.query(
+        "SELECT type, COUNT(*) AS c, MIN(value) AS min_v, MAX(value) AS max_v, "
+        "AVG(value) AS avg_v, MAX(measured_at) AS last_at FROM metrics "
+        "WHERE user_id=? AND measured_at>=? GROUP BY type", (user_id, since))
+
+
+def _recent_series(user_id: str, days: int = 7) -> dict:
+    """近 N 天每类指标的逐次读数（与前端折线图格式一致：value + at）。"""
+    since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    rows = db.query(
+        "SELECT type, value, measured_at FROM metrics WHERE user_id=? AND measured_at>=? "
+        "ORDER BY measured_at", (user_id, since))
+    out: dict = {}
+    for r in rows:
+        out.setdefault(r["type"], []).append({"value": r["value"], "at": r["measured_at"]})
+    return out
+
+
 def _history_context(user, sessions, cons, tasks, adherence, metrics_summary) -> str:
     parts = [f"患者：{user.get('name') or ''}（{user.get('gender') or '未知'}，{user.get('birth_date') or '未知'}）"]
     h = db.loads(user.get("medical_history"), [])
@@ -512,7 +560,7 @@ def _history_context(user, sessions, cons, tasks, adherence, metrics_summary) ->
     return "\n".join(parts)
 
 
-def _analysis_context(user, latest, sessions) -> str:
+def _analysis_context(user, latest, stats, series, sessions, cons) -> str:
     parts = [f"患者：{user.get('name') or ''}（{user.get('gender') or '未知'}，{user.get('birth_date') or '未知'}）"]
     h = db.loads(user.get("medical_history"), [])
     if h:
@@ -527,26 +575,42 @@ def _analysis_context(user, latest, sessions) -> str:
         parts.append("病情描述：" + user["description"])
     if user.get("disease_category"):
         parts.append("疾病分类：" + user["disease_category"])
-    parts.append("最新指标：")
-    for r in latest:
-        ref = config.METRIC_REFERENCE.get(r["type"])
-        label = ref["label"] if ref else r["type"]
+    latest_map = {r["type"]: r["value"] for r in latest}
+    parts.append("近 30 天指标（含波动与趋势）：")
+    for r in stats:
+        t = r["type"]
+        ref = config.METRIC_REFERENCE.get(t)
+        label = ref["label"] if ref else t
         unit = ref["unit"] if ref else ""
-        v = r["value"]
-        flag = ""
+        v_last = latest_map.get(t)
+        line = (f"- {label}：最新 {v_last} {unit}，近30天 {r['min_v']:.1f}–{r['max_v']:.1f}，"
+                f"均值 {r['avg_v']:.1f}，共 {r['c']} 次")
         if ref:
-            if v > ref["high"]:
-                flag = "【偏高】"
-            elif v < ref["low"]:
-                flag = "【偏低】"
-            parts.append(f"- {label}：{v} {unit}（参考 {ref['low']}–{ref['high']}）{flag}")
-        else:
-            parts.append(f"- {label}：{v} {unit}")
+            if v_last is not None and v_last > ref["high"]:
+                line += "（偏高）"
+            elif v_last is not None and v_last < ref["low"]:
+                line += "（偏低）"
+            line += f"，参考 {ref['low']}–{ref['high']}"
+        vals = series.get(t) or []
+        if vals:
+            line += "；近7天 " + "→".join(f"{v['value']:g}" for v in vals[-7:])
+        parts.append(line)
     if sessions:
         parts.append("近期症状会话（标签 | 级别 | 日期）：")
         for s in sessions[:15]:
             parts.append(f"- {s.get('tag') or '未分类'} | {s.get('triage_level') or '-'} | {s.get('started_at', '')[:10]}")
-    parts.append("\n请按生理系统综合分析，给出辅助判断与诊疗建议。")
+    if cons:
+        parts.append("近期图文问诊（医生-患者）：")
+        for c in cons[:8]:
+            lines = []
+            for mm in (c.get("messages") or [])[-6:]:
+                who = "医生" if mm.get("role") == "doctor" else "患者"
+                txt = (mm.get("text") or "").strip()
+                if txt:
+                    lines.append(f"{who}：{txt[:100]}")
+            if lines:
+                parts.append(f"[{c.get('subject') or '咨询'} / {c.get('status')}] " + " ｜ ".join(lines))
+    parts.append("\n请按生理系统综合分析（结合指标波动趋势与问诊对话），给出辅助判断与诊疗建议。")
     return "\n".join(parts)
 
 
@@ -598,14 +662,20 @@ async def medical_analysis(request: Request) -> JSONResponse:
         return _json({"error": "无权访问"}, 403)
     user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
     latest = _latest_metrics(user_id)
+    stats = _metric_stats(user_id)
+    series = _recent_series(user_id)
     sessions = db.query(
         "SELECT tag, triage_level, started_at, advice FROM symptom_sessions "
         "WHERE user_id=? ORDER BY started_at DESC LIMIT 20", (user_id,))
-    ctx = _analysis_context(user, latest, sessions)
+    cons = db.query("SELECT * FROM consultations WHERE user_id=? ORDER BY created_at DESC LIMIT 10", (user_id,))
+    for c in cons:
+        c["messages"] = db.query(
+            "SELECT role, text, created_at FROM consultation_messages WHERE consultation_id=? ORDER BY id", (c["id"],))
+    ctx = _analysis_context(user, latest, stats, series, sessions, cons)
     analysis = llm.medical_analysis(ctx)
     if analysis is None:
         analysis = "（未启用 AI 服务，无法自动生成综合分析。请在项目根目录 .env 配置 DEEPSEEK_API_KEY 后重启。）"
-    return _json({"analysis": analysis, "context": ctx})
+    return _json({"analysis": analysis, "context": ctx, "stats": stats, "series": series})
 
 
 async def list_conversations(request: Request) -> JSONResponse:

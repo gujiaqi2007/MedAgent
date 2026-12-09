@@ -174,6 +174,18 @@
     try {
       const r = await API.get('/api/doctor/analysis?user_id=' + currentUserId());
       analysisBox.innerHTML = renderMarkdown(r.analysis);
+      const keys = Object.keys(r.series || {});
+      if (keys.length) {
+        const wrap = document.createElement('div');
+        wrap.style.marginTop = '16px';
+        wrap.innerHTML = '<h3>📈 指标波动（近 7 天）</h3>' +
+          keys.map(t => `<div class="chart" data-metric="${t}"></div>`).join('');
+        analysisBox.appendChild(wrap);
+        wrap.querySelectorAll('.chart').forEach(el => {
+          const t = el.dataset.metric, ref = REFS[t] || {};
+          renderLineChart(el, r.series[t], { label: ref.label, unit: ref.unit, referenceLow: ref.low, referenceHigh: ref.high });
+        });
+      }
     } catch (e) { analysisBox.textContent = '分析失败：' + e.message; }
   };
 
