@@ -285,23 +285,29 @@ async def rehab_guide(request: Request) -> JSONResponse:
 
 
 # ---------- 心理 / 抑郁筛查 ----------
-async def depression_questions(_: Request) -> JSONResponse:
-    return _json({"questions": features.DEPRESSION_QUESTIONS})
+async def mental_scales(_: Request) -> JSONResponse:
+    return _json({"scales": features.MENTAL_SCALES})
 
 
-async def submit_depression(request: Request) -> JSONResponse:
+async def submit_mental_scale(request: Request) -> JSONResponse:
     body = await _body(request)
+    if not isinstance(body, dict):
+        return _json({"error": "请求格式无效"}, 400)
     user_id = body.get("user_id")
-    if not user_id:
+    if not isinstance(user_id, str) or not user_id:
         return _json({"error": "缺少 user_id"}, 400)
     _, err = _require_access(request, user_id)
     if err:
         return err
-    result = features.score_depression(body.get("answers", []))
+    scale_id = body.get("scale")
+    try:
+        result = features.score_mental_scale(scale_id, body.get("answers"))
+    except ValueError as exc:
+        return _json({"error": str(exc)}, 400)
     aid = db.new_id("as_")
     db.execute(
         "INSERT INTO assessments(id,user_id,type,score,level,advice,created_at) VALUES(?,?,?,?,?,?,?)",
-        (aid, user_id, "depression", result["score"], result["level"], result["advice"], db.now()),
+        (aid, user_id, scale_id, result["score"], result["level"], result["advice"], db.now()),
     )
     return _json({"ok": True, "result": result, "assessment_id": aid}, 201)
 
@@ -310,6 +316,9 @@ async def list_assessments(request: Request) -> JSONResponse:
     user_id = request.query_params.get("user_id")
     if not user_id:
         return _json({"error": "缺少 user_id"}, 400)
+    _, err = _require_access(request, user_id)
+    if err:
+        return err
     return _json({"assessments": db.query(
         "SELECT * FROM assessments WHERE user_id=? ORDER BY created_at DESC", (user_id,))})
 
@@ -437,8 +446,8 @@ feature_routes = [
     ("/api/care-plans/{id}/apply", apply_care_plan, ["POST"]),
     # 康复 / 筛查
     ("/api/rehab", rehab_guide, ["GET"]),
-    ("/api/assessments/depression/questions", depression_questions, ["GET"]),
-    ("/api/assessments/depression", submit_depression, ["POST"]),
+    ("/api/assessments/mental/scales", mental_scales, ["GET"]),
+    ("/api/assessments/mental", submit_mental_scale, ["POST"]),
     ("/api/assessments", list_assessments, ["GET"]),
     # 多设备
     ("/api/devices/register", register_device, ["POST"]),

@@ -44,6 +44,14 @@ h1, h2, h3 { margin: 0; letter-spacing: .2px; }
 button { font-family: inherit; }
 ::selection { background: rgba(47, 107, 255, .18); }
 
+.mental-question { border: 0; padding: 0; margin: 16px 0; min-inline-size: 0; }
+.mental-question legend { padding: 0; }
+.mental-question .row { flex-wrap: wrap; }
+.mental-question label {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0;
+}
+.mental-question input[type="radio"] { width: auto; margin: 0; }
+
 /* 滚动条 */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #d7dfea; border-radius: 8px; }

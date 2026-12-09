@@ -84,10 +84,45 @@ DEVICE_PRESETS = {
     "fall_detector": {"label": "跌倒检测雷达", "metrics": []},
 }
 
-DEPRESSION_QUESTIONS = [
-    {"id": "q1", "text": "过去两周，您是否经常对做事提不起劲、没有兴趣？"},
-    {"id": "q2", "text": "过去两周，您是否经常感到心情低落、沮丧或绝望？"},
-]
+# WS/T 802—2022 附录 B，表 B.3 和 B.4。
+MENTAL_SCALES = {
+    "gds15": {
+        "title": "老年抑郁筛查（GDS-15）",
+        "prompt": "适用于老年人。请根据过去一周的感受作答。",
+        "options": ["否", "是"],
+        "questions": [
+            "你对生活基本上满意吗？",
+            "你是否放弃了许多爱好和兴趣？",
+            "你是否觉得生活空虚？",
+            "你是否常感到厌倦？",
+            "你是否大部分时间精力充沛？",
+            "你是否害怕会有不幸的事落到你头上？",
+            "你是否大部分时间感到幸福？",
+            "你是否常感到孤立无援？",
+            "你是否愿意待在家里面而不愿去室外做些新鲜事？",
+            "你是否觉得记忆力比以前差？",
+            "你觉得现在活着很开心吗？",
+            "你是否觉得像现在这样活着毫无意义？",
+            "你觉得生活充满活力吗？",
+            "你是否觉得你的处境已毫无希望？",
+            "你是否觉得大多数人比你强得多？",
+        ],
+    },
+    "gad7": {
+        "title": "焦虑筛查（GAD-7）",
+        "prompt": "在过去两星期，有多少时候您受到以下问题困扰？",
+        "options": ["无", "7天以内", "一半以上日子", "几乎每天"],
+        "questions": [
+            "感觉紧张，焦虑或急切",
+            "不能够停止或控制担忧",
+            "对各种各样的事情担忧过多",
+            "很难放松下来",
+            "由于不安而无法静坐",
+            "变得容易烦恼或急躁",
+            "感到似乎将有可怕的事情发生而害怕",
+        ],
+    },
+}
 
 
 def rehab_for(medical_history: list[str]) -> list[dict]:
@@ -97,15 +132,35 @@ def rehab_for(medical_history: list[str]) -> list[dict]:
     return recommended or REHAB_LIBRARY[:2]
 
 
-def score_depression(answers: list[int]) -> dict:
-    score = sum(int(a) for a in answers if isinstance(a, (int, float)))
-    if score >= 3:
-        return {"score": score, "level": "high",
-                "advice": "筛查提示可能存在抑郁情绪，建议尽快到精神心理科或老年科进一步评估（如 GDS-15 / PHQ-9）。"}
-    if score >= 1:
-        return {"score": score, "level": "moderate",
-                "advice": "近期情绪偏低，建议多与家人朋友交流、规律作息与适度运动；若持续两周以上请就医。"}
-    return {"score": score, "level": "low", "advice": "情绪状态良好，继续保持规律作息与社交活动。"}
+def score_mental_scale(scale_id: str, answers: object) -> dict:
+    if not isinstance(scale_id, str) or scale_id not in MENTAL_SCALES:
+        raise ValueError("请选择有效的心理量表")
+    scale = MENTAL_SCALES[scale_id]
+    max_answer = len(scale["options"]) - 1
+    if (not isinstance(answers, list) or len(answers) != len(scale["questions"])
+            or any(type(answer) is not int or not 0 <= answer <= max_answer for answer in answers)):
+        raise ValueError("请为每道题选择一个有效答案")
+
+    if scale_id == "gds15":
+        # 第 1、5、7、11、13 题回答“否”计 1 分。
+        score = sum(1 - answer if number in (1, 5, 7, 11, 13) else answer
+                    for number, answer in enumerate(answers, start=1))
+        bands = [(10, "high", "抑郁症状较明显"), (5, "moderate", "提示有抑郁倾向"),
+                 (0, "low", "低于筛查阈值")]
+    else:
+        score = sum(answers)
+        bands = [(15, "high", "重度焦虑症状"), (10, "moderate", "中度焦虑症状"),
+                 (5, "mild", "轻度焦虑症状"), (0, "low", "极少焦虑症状")]
+
+    _, level, label = next(band for band in bands if score >= band[0])
+    advice = {
+        "high": "建议尽快联系精神心理科或家庭医生进行进一步评估。",
+        "moderate": "建议预约家庭医生或精神心理科，进一步了解症状及其对日常生活的影响。",
+        "mild": "若症状持续、加重或影响日常生活，建议咨询医生。",
+        "low": "如仍感到困扰或症状影响日常生活，可以咨询医生。",
+    }
+    return {"score": score, "max_score": len(scale["questions"]) * max_answer,
+            "level": level, "label": label, "advice": advice[level]}
 
 
 ANOMALY_HINTS = {
