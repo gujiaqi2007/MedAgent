@@ -2,7 +2,7 @@
 import pathlib
 import re
 
-VERSION = "20261209b"
+VERSION = "20261209c"
 ROOT = pathlib.Path(r"E:\MedAgent\frontend")
 
 pattern = re.compile(r'(?<=["\'])(/static/(?:css|js)/[^"\']+)(?=["\'])')

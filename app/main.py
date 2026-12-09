@@ -430,7 +430,8 @@ async def chat(request: Request) -> Response:
         "INSERT OR REPLACE INTO symptom_sessions(id,user_id,started_at,ended_at,transcript,"
         "triage_level,extracted,advice,notified,tag) VALUES(?,?,?,?,?,?,?,?,?,?)",
         (session_id, user_id, db.now(), db.now(), db.dumps(transcript),
-         result["level"], db.dumps({"condition": result.get("matched_condition_id", "")}),
+         result["level"], db.dumps({"condition": result.get("matched_condition_id", ""),
+                                     "name": result.get("name", "")}),
          result["advice"], notified, result.get("name", "")),
     )
     # 写入长期记忆 + 会话过长时压缩早期内容（失败不影响本轮回答）
@@ -632,14 +633,14 @@ async def weekly_report(request: Request) -> Response:
     user_id = request.query_params.get("user_id")
     if not user_id:
         return _json({"error": "缺少 user_id"}, 400)
-    return _json({"report": reports.generate_report(user_id, "weekly")})
+    return _json({"report": reports.generate_report(user_id, "weekly", persist=True)})
 
 
 async def monthly_report(request: Request) -> Response:
     user_id = request.query_params.get("user_id")
     if not user_id:
         return _json({"error": "缺少 user_id"}, 400)
-    return _json({"report": reports.generate_report(user_id, "monthly")})
+    return _json({"report": reports.generate_report(user_id, "monthly", persist=True)})
 
 
 async def periodic_report(request: Request) -> Response:
@@ -650,7 +651,7 @@ async def periodic_report(request: Request) -> Response:
         return _json({"error": "缺少 user_id"}, 400)
     if rtype not in reports.DAYS:
         return _json({"error": "不支持的周期类型"}, 400)
-    return _json({"report": reports.generate_report(user_id, rtype)})
+    return _json({"report": reports.generate_report(user_id, rtype, persist=True)})
 
 
 async def export_report(request: Request) -> Response:
@@ -674,6 +675,11 @@ async def guardian_dashboard(request: Request) -> Response:
     user_id = request.query_params.get("user_id")
     if not user_id:
         return _json({"error": "缺少 user_id"}, 400)
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
     user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
     latest = _latest_metrics(user_id)
     latest_with_label = []
@@ -698,6 +704,11 @@ async def doctor_overview(request: Request) -> Response:
     user_id = request.query_params.get("user_id")
     if not user_id:
         return _json({"error": "缺少 user_id"}, 400)
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
     user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
     if user:
         for f in ("medical_history", "allergies", "current_medications"):

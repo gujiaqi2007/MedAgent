@@ -18,7 +18,6 @@
   const patientListEl = document.getElementById('patient-list');
   const followupListEl = document.getElementById('followup-list');
   const consultListEl = document.getElementById('consult-list');
-  const consultDetailEl = document.getElementById('consult-detail');
   const analysisBtn = document.getElementById('analysis-btn');
   const analysisBox = document.getElementById('analysis-box');
   const historyBtn = document.getElementById('history-btn');
@@ -56,11 +55,22 @@
   async function refresh() {
     const d = await API.doctorOverview(currentUserId());
     const u = d.user || {};
+    const lt = d.weekly.long_term || {};
+    const adh = lt.adherence_30 || {};
+    const sym = lt.symptoms || {};
+    const al = lt.alerts || {};
+    const snap = [];
+    if (adh.rate != null) snap.push(`用药依从率 <b>${Math.round(adh.rate * 100)}%</b>`);
+    if (sym.total) snap.push(`主诉 <b>${sym.total}</b> 次${sym.levels ? `（危急 ${sym.levels.red || 0} / 需关注 ${sym.levels.yellow || 0}）` : ''}`);
+    if (al.total) snap.push(`告警 <b>${al.total}</b> 次`);
     patientInfo.innerHTML = `
       <p style="margin:4px 0"><b>姓名：</b>${esc(u.name)} · ${esc(u.gender || '')} · ${esc(u.birth_date || '')}</p>
+      ${u.disease_category ? `<p style="margin:4px 0"><b>病情分类：</b>${esc(u.disease_category)}</p>` : ''}
+      ${u.description ? `<p style="margin:4px 0"><b>病情描述：</b>${esc(u.description)}</p>` : ''}
       <p style="margin:4px 0"><b>既往病史：</b>${(u.medical_history || []).map(esc).join('、') || '无'}</p>
       <p style="margin:4px 0"><b>过敏史：</b>${(u.allergies || []).map(esc).join('、') || '无'}</p>
-      <p style="margin:4px 0"><b>当前用药：</b>${(u.current_medications || []).map(esc).join('、') || '无'}</p>`;
+      <p style="margin:4px 0"><b>当前用药：</b>${(u.current_medications || []).map(esc).join('、') || '无'}</p>
+      ${snap.length ? `<p style="margin:6px 0 2px">📋 ${snap.join(' · ')}</p>` : ''}`;
 
     orderList.innerHTML = d.orders.length
       ? d.orders.map(o => `<div class="alert-item info" style="margin-bottom:8px">
@@ -72,7 +82,6 @@
       : '<div class="muted small">暂无医嘱。</div>';
 
     const rep = d.weekly.summary;
-    const lt = d.weekly.long_term || {};
     const comparisons = lt.comparison || [];
     const digest = lt.memory_digest || [];
     reportBody.innerHTML = `
@@ -297,14 +306,6 @@
       window._openConsult(id);
       loadConsultations();
     };
-  };
-  window._reply = async (id) => {
-    const text = document.getElementById('cd-input').value.trim();
-    if (!text) return;
-    await API.post('/api/consultations/' + id + '/messages', { text });
-    toast('已回复', 'ok');
-    window._openConsult(id);
-    loadConsultations();
   };
   window._stop = async (id) => { await API.stopOrder(id); toast('医嘱已停止', 'ok'); refresh(); };
 

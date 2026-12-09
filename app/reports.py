@@ -114,7 +114,7 @@ def _avg_by_type_between(user_id: str, start_days_ago: int, end_days_ago: int) -
 def _symptom_history(user_id: str, days: int) -> dict:
     since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
     rows = db.query(
-        "SELECT triage_level, extracted, started_at, advice FROM symptom_sessions "
+        "SELECT triage_level, extracted, tag, started_at, advice FROM symptom_sessions "
         "WHERE user_id=? AND started_at>=? ORDER BY started_at DESC",
         (user_id, since),
     )
@@ -127,7 +127,7 @@ def _symptom_history(user_id: str, days: int) -> dict:
         recent.append({
             "at": r.get("started_at"),
             "level": level,
-            "condition": extracted.get("name") or extracted.get("condition") or "",
+            "condition": extracted.get("name") or r.get("tag") or extracted.get("condition") or "",
             "advice": (r.get("advice") or "")[:80],
         })
     return {"total": len(rows), "levels": levels, "recent": recent[:5]}
@@ -258,7 +258,7 @@ def _long_term(user_id: str, days: int, current: dict | None = None) -> dict:
     }
 
 
-def generate_report(user_id: str, report_type: str) -> dict:
+def generate_report(user_id: str, report_type: str, *, persist: bool = False) -> dict:
     if report_type not in DAYS:
         report_type = "weekly"
     days = DAYS[report_type]
@@ -296,13 +296,16 @@ def generate_report(user_id: str, report_type: str) -> dict:
         "long_term": long_term,
     }
 
-    report_id = db.new_id("r_")
-    db.execute(
-        "INSERT INTO reports(id,user_id,type,period_start,period_end,summary,anomalies,advice,generated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?)",
-        (report_id, user_id, report_type, start, end,
-         db.dumps(summary), db.dumps(anomalies), db.dumps(tips), db.now()),
-    )
+    if persist:
+        report_id = db.new_id("r_")
+        db.execute(
+            "INSERT INTO reports(id,user_id,type,period_start,period_end,summary,anomalies,advice,generated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (report_id, user_id, report_type, start, end,
+             db.dumps(summary), db.dumps(anomalies), db.dumps(tips), db.now()),
+        )
+    else:
+        report_id = None
     out = {
         "id": report_id,
         "user_id": user_id,
@@ -323,7 +326,7 @@ def export_report(user_id: str, report_type: str) -> dict:
     """导出结构化数据（接近 FHIR Observation 形态），可作为医生诊断凭据。"""
     if report_type not in DAYS:
         report_type = "weekly"
-    report = generate_report(user_id, report_type)
+    report = generate_report(user_id, report_type, persist=True)
     user = db.query_one("SELECT id,name,gender,birth_date,medical_history,allergies,current_medications FROM users WHERE id=?", (user_id,))
     observations = []
     for t, m in report["summary"]["metrics"].items():
