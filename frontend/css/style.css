@@ -405,3 +405,12 @@ details.card[open] summary { margin-bottom: 14px; }
 }
 .mem-digest { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.85; }
 .mem-digest li::marker { color: var(--brand); }
+
+/* ---------- 医生端今日待办 ---------- */
+.todo-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px;
+  font-size: 13px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
+}
+.todo-chip.yellow { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.todo-chip.green { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+.todo-chip b { font-size: 15px; }

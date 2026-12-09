@@ -25,6 +25,8 @@
   const tagsBox = document.getElementById('tags-box');
   const historyBox = document.getElementById('history-box');
   const patientSwitcherEl = document.getElementById('patient-switcher');
+  const todoCard = document.getElementById('todo-card');
+  const todoBody = document.getElementById('todo-body');
   let cachedPatients = [];
 
   const REFS = {
@@ -152,6 +154,26 @@
       : '<span class="muted small">暂无患者</span>';
   }
 
+  /* ---- 今日待办聚合 ---- */
+  async function loadTodo() {
+    try {
+      const r = await API.get('/api/doctor/todo');
+      const chips = [];
+      if (r.pending_consultations) chips.push(`<span class="todo-chip">待回复问诊 <b>${r.pending_consultations}</b></span>`);
+      if (r.due_followups) chips.push(`<span class="todo-chip yellow">随访到期 <b>${r.due_followups}</b></span>`);
+      if (r.critical_patients) chips.push(`<span class="todo-chip">危急患者 <b>${r.critical_patients}</b></span>`);
+      let html = chips.length
+        ? `<div class="row" style="flex-wrap:wrap;gap:8px">${chips.join('')}</div>`
+        : '<span class="muted small">今日无待办。</span>';
+      if (r.critical_patients) {
+        const names = r.patients.filter(p => p.critical).map(p => esc(p.name)).join('、');
+        html += `<div class="muted small" style="margin-top:6px">⚠️ 危急患者：${names}</div>`;
+      }
+      todoBody.innerHTML = html;
+      todoCard.style.display = '';
+    } catch (e) { todoCard.style.display = 'none'; }
+  }
+
   window._editPatient = (id) => {
     const p = cachedPatients.find(x => x.user_id === id) || {};
     const bd = openModal('编辑病人 · ' + (p.name || ''), `
@@ -177,12 +199,17 @@
     };
   };
 
-  /* ---- 医学综合分析 ---- */
-  analysisBtn.onclick = async () => {
+  /* ---- 医学综合分析（带缓存，可强制刷新） ---- */
+  async function runAnalysis(force) {
+    const q = force ? '&refresh=true' : '';
     analysisBox.innerHTML = '正在生成综合分析…（调用医疗 AI，约需数秒，请稍候）';
     try {
-      const r = await API.get('/api/doctor/analysis?user_id=' + currentUserId());
-      analysisBox.innerHTML = renderMarkdown(r.analysis);
+      const r = await API.get('/api/doctor/analysis?user_id=' + currentUserId() + q);
+      let html = renderMarkdown(r.analysis);
+      if (r.cached) {
+        html = '<div class="muted small" style="margin-bottom:8px">⚡ 命中缓存，秒开 · <a href="#" onclick="window._analysisRefresh();return false;">重新生成</a></div>' + html;
+      }
+      analysisBox.innerHTML = html;
       const keys = Object.keys(r.series || {});
       if (keys.length) {
         const wrap = document.createElement('div');
@@ -196,7 +223,9 @@
         });
       }
     } catch (e) { analysisBox.textContent = '分析失败：' + e.message; }
-  };
+  }
+  analysisBtn.onclick = () => runAnalysis(false);
+  window._analysisRefresh = () => runAnalysis(true);
 
   /* ---- 完整历史与对话标签 ---- */
   async function loadTags() {
@@ -365,6 +394,7 @@
     tagSections(role);
     renderSidebar(role, 'doctor');
     renderHero(role);
+    loadTodo();
     try { await loadUsers(); } catch (e) { toast('加载用户失败：' + e.message, 'err'); }
     refresh().catch(e => toast('加载失败：' + e.message, 'err'));
   })();

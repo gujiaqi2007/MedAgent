@@ -651,6 +651,17 @@ async def patient_history(request: Request) -> JSONResponse:
     return _json(result)
 
 
+_analysis_cache: dict = {}
+
+
+def _data_fingerprint(user_id: str) -> str:
+    """数据指纹：指标/会话/问诊的最新时间戳，变了就需重新分析。"""
+    lm = db.query_one("SELECT MAX(measured_at) AS m FROM metrics WHERE user_id=?", (user_id,)) or {}
+    ls = db.query_one("SELECT MAX(started_at) AS m FROM symptom_sessions WHERE user_id=?", (user_id,)) or {}
+    lc = db.query_one("SELECT MAX(updated_at) AS m FROM consultations WHERE user_id=?", (user_id,)) or {}
+    return f"{lm.get('m')}|{ls.get('m')}|{lc.get('m')}"
+
+
 async def medical_analysis(request: Request) -> JSONResponse:
     acct = _auth(request)
     if not acct:
@@ -660,6 +671,12 @@ async def medical_analysis(request: Request) -> JSONResponse:
         return _json({"error": "缺少 user_id"}, 400)
     if not auth.can_access(acct, user_id):
         return _json({"error": "无权访问"}, 403)
+    refresh = request.query_params.get("refresh") in ("1", "true", "yes")
+    fp = _data_fingerprint(user_id)
+    hit = _analysis_cache.get(user_id)
+    if hit and hit["fingerprint"] == fp and not refresh:
+        return _json({**hit["payload"], "cached": True, "fingerprint": fp})
+
     user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
     latest = _latest_metrics(user_id)
     stats = _metric_stats(user_id)
@@ -675,7 +692,9 @@ async def medical_analysis(request: Request) -> JSONResponse:
     analysis = llm.medical_analysis(ctx)
     if analysis is None:
         analysis = "（未启用 AI 服务，无法自动生成综合分析。请在项目根目录 .env 配置 DEEPSEEK_API_KEY 后重启。）"
-    return _json({"analysis": analysis, "context": ctx, "stats": stats, "series": series})
+    payload = {"analysis": analysis, "context": ctx, "stats": stats, "series": series}
+    _analysis_cache[user_id] = {"fingerprint": fp, "payload": payload}
+    return _json({**payload, "cached": False, "fingerprint": fp})
 
 
 async def list_conversations(request: Request) -> JSONResponse:
@@ -714,6 +733,53 @@ async def conversation_tags(request: Request) -> JSONResponse:
     return _json({"tags": tags})
 
 
+# ---------- 医生：今日待办聚合 ----------
+async def doctor_todo(request: Request) -> JSONResponse:
+    """聚合医生名下所有患者的待办：待回复问诊、即将到期随访、危急患者。"""
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    if acct["role"] != "doctor":
+        return _json({"error": "仅医生可查看"}, 403)
+    uids = auth.user_ids_for(acct)
+    if not uids:
+        return _json({"pending_consultations": 0, "due_followups": 0,
+                      "critical_patients": 0, "total_patients": 0, "patients": []})
+    ph = ",".join("?" * len(uids))
+
+    pending = db.query_one(
+        f"SELECT COUNT(*) AS c FROM consultations WHERE user_id IN ({ph}) AND status='pending'",
+        tuple(uids))["c"]
+
+    today = datetime.now().date()
+    due_before = (today + timedelta(days=3)).isoformat()
+    due = db.query_one(
+        f"SELECT COUNT(*) AS c FROM followups WHERE user_id IN ({ph}) AND status='active' "
+        f"AND next_date IS NOT NULL AND next_date <= ?", tuple(uids) + (due_before,))["c"]
+
+    since = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
+    critical = set()
+    for r in db.query(
+            f"SELECT DISTINCT user_id FROM alerts WHERE user_id IN ({ph}) "
+            f"AND severity='red' AND status='pending'", tuple(uids)):
+        critical.add(r["user_id"])
+    for r in db.query(
+            f"SELECT DISTINCT user_id FROM symptom_sessions WHERE user_id IN ({ph}) "
+            f"AND triage_level='red' AND started_at>=?", tuple(uids) + (since,)):
+        critical.add(r["user_id"])
+
+    patients = db.query(f"SELECT id, name FROM users WHERE id IN ({ph})", tuple(uids))
+    for p in patients:
+        p["critical"] = p["id"] in critical
+    return _json({
+        "pending_consultations": int(pending),
+        "due_followups": int(due),
+        "critical_patients": len(critical),
+        "total_patients": len(patients),
+        "patients": patients,
+    })
+
+
 feature_routes = [
     # 护理任务
     ("/api/care-tasks", list_care_tasks, ["GET"]),
@@ -747,7 +813,8 @@ feature_routes = [
     ("/api/anomaly-insights", anomaly_insights, ["GET"]),
     ("/api/patients", patient_list, ["GET"]),
     ("/api/patients/{id}", update_patient, ["PUT"]),
-    # 医生：完整历史 / 医学综合分析 / 对话标签
+    # 医生：今日待办 / 完整历史 / 医学综合分析 / 对话标签
+    ("/api/doctor/todo", doctor_todo, ["GET"]),
     ("/api/doctor/history", patient_history, ["GET"]),
     ("/api/doctor/analysis", medical_analysis, ["GET"]),
     ("/api/conversations", list_conversations, ["GET"]),
