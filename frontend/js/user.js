@@ -255,31 +255,70 @@
   };
 
   /* ---------- 心理筛查 ---------- */
-  async function renderDepression() {
-    const box = document.getElementById('depression-box');
+  async function renderMentalScales() {
+    const box = document.getElementById('mental-scales');
     try {
-      const r = await API.get('/api/assessments/depression/questions');
-      box.innerHTML = r.questions.map((q, i) => `
-        <div style="margin:8px 0">
-          <div class="small" style="margin-bottom:6px">${i + 1}. ${esc(q.text)}</div>
-          <div class="row" style="gap:16px">
-            ${['没有', '几天', '一半以上时间', '几乎每天'].map((o, v) =>
-              `<label style="display:inline-flex;gap:4px;align-items:center;margin:0;font-size:13px">
-                <input type="radio" name="dep${i}" value="${v}" style="width:auto">${o}</label>`).join('')}
-          </div>
-        </div>`).join('')
-        + `<button class="btn primary" id="dep-submit">提交评估</button><div id="dep-result" class="small" style="margin-top:8px"></div>`;
-      document.getElementById('dep-submit').onclick = async () => {
-        const answers = [0, 1].map(i => {
-          const el = document.querySelector(`input[name="dep${i}"]:checked`);
-          return el ? Number(el.value) : 0;
+      const { scales } = await API.get('/api/assessments/mental/scales');
+      const entries = Object.entries(scales);
+      box.innerHTML = `
+        <label for="mental-scale">选择量表</label>
+        <select id="mental-scale">
+          <option value="">请选择</option>
+          ${entries.map(([id, scale]) => `<option value="${esc(id)}">${esc(scale.title)}</option>`).join('')}
+        </select>
+        ${entries.map(([id, scale]) => `
+          <form data-scale="${esc(id)}" hidden>
+            <p>${esc(scale.prompt)}</p>
+            ${scale.questions.map((question, i) => `
+              <fieldset class="mental-question">
+                <legend>${i + 1}. ${esc(question)}</legend>
+                <div class="row">
+                  ${scale.options.map((option, value) => `
+                    <label><input type="radio" name="q${i}" value="${value}" required>${esc(option)}</label>
+                  `).join('')}
+                </div>
+              </fieldset>
+            `).join('')}
+            <button type="submit" class="btn primary">提交筛查</button>
+            <p role="status"></p>
+          </form>
+        `).join('')}`;
+
+      const select = box.querySelector('select');
+      for (const form of box.querySelectorAll('form')) {
+        const scale = form.dataset.scale;
+        const button = form.querySelector('button');
+        const result = form.querySelector('[role="status"]');
+        select.addEventListener('change', () => { form.hidden = select.value !== scale; });
+        form.addEventListener('change', () => { result.textContent = ''; });
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          const data = new FormData(form);
+          const answers = scales[scale].questions.map((_, i) => data.get(`q${i}`));
+          if (answers.includes(null)) {
+            result.textContent = '请完成所有题目后再提交。';
+            return;
+          }
+          button.disabled = true;
+          select.disabled = true;
+          const questions = form.querySelectorAll('fieldset');
+          questions.forEach(fieldset => { fieldset.disabled = true; });
+          result.textContent = '正在提交…';
+          try {
+            const res = await API.post('/api/assessments/mental', {
+              user_id: currentUserId(), scale, answers: answers.map(Number),
+            });
+            const { score, max_score, label, advice } = res.result;
+            result.textContent = `${score} / ${max_score} 分（${label}）。${advice}`;
+          } catch (e) {
+            result.textContent = '提交失败：' + e.message;
+          } finally {
+            button.disabled = false;
+            select.disabled = false;
+            questions.forEach(fieldset => { fieldset.disabled = false; });
+          }
         });
-        try {
-          const res = await API.post('/api/assessments/depression', { user_id: currentUserId(), answers });
-          document.getElementById('dep-result').innerHTML = `<b>${res.result.score} 分（${res.result.level}）</b>：${esc(res.result.advice)}`;
-          Speech.speak('心理筛查结果：' + res.result.advice);
-        } catch (e) { toast('提交失败：' + e.message, 'err'); }
-      };
+      }
     } catch (e) { box.textContent = '加载失败'; }
   }
 
@@ -300,6 +339,6 @@
     loadDue();
     loadRehab();
     loadConsult();
-    renderDepression();
+    renderMentalScales();
   })();
 })();
