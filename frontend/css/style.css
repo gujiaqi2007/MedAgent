@@ -329,3 +329,71 @@ tr:hover td { background: #fafcff; }
 .chart { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-top: 12px; }
 .empty { padding: 28px; text-align: center; color: var(--muted); font-size: 13.5px; }
 .toast-box { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 999; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- 弹窗（大窗口医患沟通 / 历史 / 分析） ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(20, 28, 40, .45); z-index: 200;
+  display: flex; align-items: center; justify-content: center; padding: 22px;
+  animation: fadeIn .15s ease;
+}
+.modal {
+  background: #fff; border-radius: 18px; box-shadow: 0 24px 70px rgba(0, 0, 0, .25);
+  width: 100%; max-width: 720px; max-height: 88vh; display: flex; flex-direction: column; overflow: hidden;
+}
+.modal.lg { max-width: 940px; }
+.modal-head { padding: 15px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.modal-head h3 { font-size: 16px; margin: 0; }
+.modal-body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+.modal-close { border: none; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--muted); }
+.img-msg { max-width: 220px; border-radius: 10px; margin: 6px 0; border: 1px solid var(--line); display: block; }
+.tag-chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; background: #f0f4fb; color: #46627f; cursor: pointer; margin: 0 6px 6px 0; border: 1px solid transparent; }
+.tag-chip.on { background: var(--brand); color: #fff; }
+.sys-block { border-left: 3px solid var(--brand); background: #f8faff; border-radius: 8px; padding: 10px 14px; margin: 8px 0; }
+.sys-block h4 { margin: 0 0 4px; font-size: 14px; }
+.sys-block p { margin: 2px 0; font-size: 13px; color: var(--ink-2); white-space: pre-wrap; }
+
+/* ---------- 医生端患者切换 ---------- */
+.patient-chip {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 12px;
+  border: 1px solid var(--line); cursor: pointer; margin: 0 8px 8px 0; font-size: 13.5px;
+  background: #fff; color: var(--ink-2); transition: all .12s ease;
+}
+.patient-chip:hover { border-color: var(--brand); }
+.patient-chip.on { background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 600; }
+.patient-chip .dot { width: 8px; height: 8px; border-radius: 50%; background: #cbd5e1; flex: none; }
+.patient-chip .dot.red { background: #ef4444; }
+.patient-chip .dot.yellow { background: #f59e0b; }
+.patient-chip .dot.green { background: #22c55e; }
+.patient-card.on { box-shadow: 0 0 0 2px var(--brand) inset; }
+.alert-item.on { box-shadow: 0 0 0 2px var(--brand) inset; }
+
+/* ---------- 折叠卡片（患者列表） ---------- */
+details.card summary {
+  cursor: pointer; font-size: 16px; font-weight: 600; color: var(--ink-2);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  list-style: none; user-select: none;
+}
+details.card summary::-webkit-details-marker { display: none; }
+details.card summary::after { content: '▾'; font-size: 12px; color: var(--muted); transition: transform .15s ease; }
+details.card[open] summary::after { transform: rotate(180deg); }
+details.card[open] summary { margin-bottom: 14px; }
+
+/* ---------- 长期记忆 ---------- */
+.mem-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.mem-chip {
+  display: inline-flex; align-items: center; gap: 5px; border-radius: 999px;
+  background: #f2f5fb; color: var(--ink-2); border: 1px solid var(--line);
+  padding: 5px 11px; font-size: 12.5px; font-weight: 600;
+}
+.mem-chip.blue { background: var(--brand-soft); color: var(--brand); border-color: #d4e2ff; }
+.mem-chip.green { background: var(--green-soft); color: var(--green); border-color: #c9eeda; }
+.mem-profile { color: var(--ink-2); line-height: 1.95; margin-bottom: 4px; }
+.mem-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+.mem-ctx {
+  margin: 8px 0 0; padding: 12px 14px; background: #f7f9fd; border: 1px solid var(--line);
+  border-radius: 12px; font-size: 12.5px; line-height: 1.75; white-space: pre-wrap;
+  word-break: break-word; max-height: 340px; overflow: auto; color: var(--ink-2);
+  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+.mem-digest { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.85; }
+.mem-digest li::marker { color: var(--brand); }

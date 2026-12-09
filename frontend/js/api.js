@@ -64,6 +64,24 @@ const API = {
   doctorOverview(userId) { return this.get('/api/doctor/overview?user_id=' + userId); },
   voiceNormalize(text) { return this.post('/api/voice/normalize', { text }); },
   voiceTts(text) { return this.post('/api/voice/tts', { text }); },
+
+  // 长期记忆
+  memoryList(userId, opts) {
+    const q = new URLSearchParams({ user_id: userId, limit: (opts && opts.limit) || 30 });
+    if (opts && opts.query) q.set('query', opts.query);
+    if (opts && opts.kind) q.set('kind', opts.kind);
+    return this.get('/api/memory?' + q.toString());
+  },
+  memoryProfile(userId) { return this.get('/api/memory/profile?user_id=' + encodeURIComponent(userId)); },
+  memoryContext(userId, query) {
+    const q = new URLSearchParams({ user_id: userId });
+    if (query) q.set('q', query);
+    return this.get('/api/memory/context?' + q.toString());
+  },
+  memorySearch(userId, query, limit) { return this.post('/api/memory/search', { user_id: userId, query, limit: limit || 8 }); },
+  memoryConsolidate(userId) { return this.post('/api/memory/consolidate', { user_id: userId }); },
+  memoryDelete(id) { return this.del('/api/memory/' + encodeURIComponent(id)); },
+  memoryTimeline(userId, days) { return this.get('/api/memory/timeline?user_id=' + encodeURIComponent(userId) + '&days=' + (days || 3650)); },
 };
 
 const DEMO_USER_ID = 'u_demo_zhang';

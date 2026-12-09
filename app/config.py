@@ -42,7 +42,8 @@ else:
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-DB_PATH = DATA_DIR / "medagent.db"
+# 数据库路径：默认 data/medagent.db；测试或多实例可用 MEDAGENT_DB 覆盖
+DB_PATH = Path(os.environ["MEDAGENT_DB"]) if os.environ.get("MEDAGENT_DB") else DATA_DIR / "medagent.db"
 
 # 前端静态资源目录
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -53,6 +54,20 @@ PORT = int(os.environ.get("MEDAGENT_PORT", "8000"))
 
 # 提醒调度轮询间隔（秒）
 REMINDER_POLL_SECONDS = 15
+
+# ============================================================
+# 长期记忆（Memory Agent）配置
+# ============================================================
+# 每次对话进入大模型的「记忆上下文」字符预算（中文约 1 字 ≈ 0.6 token）
+MEMORY_CONTEXT_CHARS = int(os.environ.get("MEDAGENT_MEMORY_CONTEXT_CHARS", "1400"))
+# 单次检索返回的记忆条数上限
+MEMORY_SEARCH_LIMIT = int(os.environ.get("MEDAGENT_MEMORY_SEARCH_LIMIT", "8"))
+# 演示数据生成的历史跨度（天）；默认 540 天 ≈ 18 个月，用于体现「长期记忆」
+SEED_HISTORY_DAYS = int(os.environ.get("MEDAGENT_SEED_DAYS", "540"))
+# 后台记忆整理（月度/年度小结）间隔（秒），默认 6 小时
+MEMORY_CONSOLIDATE_SECONDS = int(os.environ.get("MEDAGENT_MEMORY_CONSOLIDATE_SECONDS", str(6 * 3600)))
+# 是否在启动时自动整理记忆（离线可用，失败不影响主流程）
+MEMORY_AUTO_CONSOLIDATE = os.environ.get("MEDAGENT_MEMORY_AUTO_CONSOLIDATE", "1") != "0"
 
 # ============================================================
 # AI 接入配置 —— 就在这里填写你的 API

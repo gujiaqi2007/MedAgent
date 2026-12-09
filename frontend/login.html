@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>登录 · 健康守护 MedAgent</title>
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208c">
 </head>
 <body>
   <div class="auth-wrap">
@@ -13,7 +13,7 @@
         <div>
           <div class="logo">✚</div>
           <h1>健康守护</h1>
-          <p>面向老年人、慢病患者与家属的<br>主动式健康管理 Agent</p>
+          <p>面向老年人、慢病患者与家属<br>主动式健康管理 Agent</p>
           <ul class="auth-points">
             <li>🗣️ 语音问诊，大白话回答</li>
             <li>📊 指标记录与周/月报</li>
@@ -62,7 +62,7 @@
     </div>
   </div>
 
-  <script src="/static/js/api.js"></script>
+  <script src="/static/js/api.js?v=20261208c"></script>
   <script>
     const DEMO = { user: 'zhang', guardian: 'zhangson', doctor: 'lidoctor' };
     const ROLE_LABEL = { user: '使用者', guardian: '监护人', doctor: '医生' };
@@ -74,7 +74,8 @@
       document.querySelectorAll('.role-option').forEach(el => el.classList.toggle('on', el.dataset.role === r));
       const d = DEMO[r];
       document.getElementById('demo-hint').innerHTML =
-        `演示账号：<b>${d}</b> / <b>123456</b> · <a href="#" onclick="fillDemo();return false;">一键填入</a>`;
+        `演示账号：<b>${d}</b> / <b>123456</b> · <a href="#" onclick="fillDemo();return false;">一键填入</a>`
+        + `<br><span style="font-size:11px">首次启动会自动创建演示数据，无需手动准备</span>`;
     }
     function fillDemo() {
       document.getElementById('username').value = DEMO[role];

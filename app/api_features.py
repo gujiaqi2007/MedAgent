@@ -10,6 +10,7 @@ from . import auth
 from . import config
 from . import database as db
 from . import features
+from . import llm
 from . import reminders
 
 
@@ -120,10 +121,10 @@ async def create_consultation(request: Request) -> JSONResponse:
         "VALUES(?,?,?,?,?,?,?)",
         (cid, user_id, acct["id"], body.get("subject", "健康咨询"), "pending", db.now(), db.now()),
     )
-    if body.get("message"):
+    if body.get("message") or body.get("image"):
         db.execute(
-            "INSERT INTO consultation_messages(consultation_id,role,text,created_at) VALUES(?,?,?,?)",
-            (cid, "user", body["message"], db.now()),
+            "INSERT INTO consultation_messages(consultation_id,role,text,image,created_at) VALUES(?,?,?,?,?)",
+            (cid, "user", body.get("message", ""), body.get("image"), db.now()),
         )
     return _json({"ok": True, "consultation_id": cid}, 201)
 
@@ -151,8 +152,8 @@ async def reply_consultation(request: Request) -> JSONResponse:
     body = await _body(request)
     role = "doctor" if acct["role"] == "doctor" else "user"
     db.execute(
-        "INSERT INTO consultation_messages(consultation_id,role,text,created_at) VALUES(?,?,?,?)",
-        (cid, role, body.get("text", ""), db.now()),
+        "INSERT INTO consultation_messages(consultation_id,role,text,image,created_at) VALUES(?,?,?,?,?)",
+        (cid, role, body.get("text", ""), body.get("image"), db.now()),
     )
     status = "replied" if role == "doctor" else "pending"
     db.execute("UPDATE consultations SET status=?, updated_at=? WHERE id=?", (status, db.now(), cid))
@@ -303,6 +304,11 @@ async def submit_depression(request: Request) -> JSONResponse:
         "INSERT INTO assessments(id,user_id,type,score,level,advice,created_at) VALUES(?,?,?,?,?,?,?)",
         (aid, user_id, "depression", result["score"], result["level"], result["advice"], db.now()),
     )
+    try:
+        from . import memory_extract
+        memory_extract.capture_assessment(user_id, result, aid)
+    except Exception as e:  # noqa: BLE001
+        print(f"[memory] capture_assessment failed: {e}")
     return _json({"ok": True, "result": result, "assessment_id": aid}, 201)
 
 
@@ -384,12 +390,13 @@ async def anomaly_insights(request: Request) -> JSONResponse:
     return _json({"insights": out})
 
 
-# ---------- 医生：批量患者（异常优先） ----------
+# ---------- 医生：批量患者（异常优先 + 手动排序 + 病情分类） ----------
 async def patient_list(request: Request) -> JSONResponse:
     acct = _auth(request)
     if not acct:
         return _deny()
-    users = db.query("SELECT id,name,medical_history FROM users")
+    users = db.query(
+        "SELECT id,name,medical_history,description,disease_category,sort_order FROM users")
     bound = set(auth.user_ids_for(acct))
     result = []
     for u in users:
@@ -405,13 +412,227 @@ async def patient_list(request: Request) -> JSONResponse:
             ref = config.METRIC_REFERENCE.get(r["type"])
             if ref and (r["value"] > ref["high"] or r["value"] < ref["low"]):
                 anomalies += 1
+        # 会话标签（用于展示该患者近期关注的问题）
+        tags = db.query(
+            "SELECT tag, COUNT(*) AS c FROM symptom_sessions "
+            "WHERE user_id=? AND tag IS NOT NULL AND tag!='' GROUP BY tag ORDER BY c DESC LIMIT 5",
+            (u["id"],),
+        )
         result.append({
             "user_id": u["id"], "name": u["name"],
             "medical_history": db.loads(u.get("medical_history"), []),
+            "description": u.get("description") or "",
+            "disease_category": u.get("disease_category") or "",
+            "sort_order": u.get("sort_order") or 0,
             "anomalies": anomalies, "bound": u["id"] in bound,
+            "recent_tags": [t["tag"] for t in tags],
         })
-    result.sort(key=lambda x: (-x["anomalies"], x["name"]))
+    # 医生手动优先级 sort_order（越大越靠前）优先，其次异常数，最后姓名
+    result.sort(key=lambda x: (-(x["sort_order"] or 0), -x["anomalies"], x["name"]))
     return _json({"patients": result})
+
+
+async def update_patient(request: Request) -> JSONResponse:
+    """医生编辑病人的描述、病情分类与手动排序优先级。"""
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    if acct["role"] != "doctor":
+        return _json({"error": "仅医生可编辑病人信息"}, 403)
+    user_id = request.path_params["id"]
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权编辑该病人"}, 403)
+    body = await _body(request)
+    sets, params = [], []
+    for f in ("description", "disease_category"):
+        if f in body:
+            sets.append(f"{f}=?")
+            params.append(body[f])
+    if "sort_order" in body:
+        try:
+            sets.append("sort_order=?")
+            params.append(int(body["sort_order"]))
+        except (TypeError, ValueError):
+            return _json({"error": "sort_order 需为整数"}, 400)
+    if not sets:
+        return _json({"error": "无可更新字段"}, 400)
+    params.append(user_id)
+    db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", tuple(params))
+    return _json({"ok": True, "user": db.query_one("SELECT * FROM users WHERE id=?", (user_id,))})
+
+
+# ---------- 医生：病人完整历史 / 医学综合分析 / 对话标签 ----------
+def _latest_metrics(user_id: str) -> list[dict]:
+    return db.query(
+        "SELECT type, value, measured_at FROM metrics WHERE user_id=? AND id IN "
+        "(SELECT MAX(id) FROM metrics WHERE user_id=? GROUP BY type)",
+        (user_id, user_id),
+    )
+
+
+def _history_context(user, sessions, cons, tasks, adherence, metrics_summary) -> str:
+    parts = [f"患者：{user.get('name') or ''}（{user.get('gender') or '未知'}，{user.get('birth_date') or '未知'}）"]
+    h = db.loads(user.get("medical_history"), [])
+    if h:
+        parts.append("病史：" + "、".join(h))
+    a = db.loads(user.get("allergies"), [])
+    if a:
+        parts.append("过敏：" + "、".join(a))
+    m = db.loads(user.get("current_medications"), [])
+    if m:
+        parts.append("用药：" + "、".join(m))
+    if user.get("description"):
+        parts.append("病情描述：" + user["description"])
+    if user.get("disease_category"):
+        parts.append("疾病分类：" + user["disease_category"])
+    for r in metrics_summary:
+        parts.append(f"{r['type']} 记录 {r['c']} 次，范围 {r['min_v']}–{r['max_v']}，最近 {r['last_at'][:10]}")
+    conv_lines = []
+    for s in sessions[:10]:
+        tr = db.loads(s.get("transcript"), [])
+        txt = " ".join(t.get("text", "") for t in tr)
+        conv_lines.append(f"[{s.get('tag') or '未分类'}/{s.get('triage_level') or '-'}] {txt[:160]}")
+    if conv_lines:
+        parts.append("与健康助手对话（节选）：\n" + "\n".join(conv_lines))
+    for c in cons[:10]:
+        msgs = " ".join(mm.get("text", "") for mm in c.get("messages", []))
+        parts.append(f"问诊[{c.get('subject')}/{c.get('status')}]：{msgs[:160]}")
+    done_tasks = [t["title"] for t in tasks if t.get("status") == "done"]
+    if done_tasks:
+        parts.append("已完成护理事项：" + "、".join(done_tasks))
+    return "\n".join(parts)
+
+
+def _analysis_context(user, latest, sessions) -> str:
+    parts = [f"患者：{user.get('name') or ''}（{user.get('gender') or '未知'}，{user.get('birth_date') or '未知'}）"]
+    h = db.loads(user.get("medical_history"), [])
+    if h:
+        parts.append("病史：" + "、".join(h))
+    a = db.loads(user.get("allergies"), [])
+    if a:
+        parts.append("过敏：" + "、".join(a))
+    m = db.loads(user.get("current_medications"), [])
+    if m:
+        parts.append("当前用药：" + "、".join(m))
+    if user.get("description"):
+        parts.append("病情描述：" + user["description"])
+    if user.get("disease_category"):
+        parts.append("疾病分类：" + user["disease_category"])
+    parts.append("最新指标：")
+    for r in latest:
+        ref = config.METRIC_REFERENCE.get(r["type"])
+        label = ref["label"] if ref else r["type"]
+        unit = ref["unit"] if ref else ""
+        v = r["value"]
+        flag = ""
+        if ref:
+            if v > ref["high"]:
+                flag = "【偏高】"
+            elif v < ref["low"]:
+                flag = "【偏低】"
+            parts.append(f"- {label}：{v} {unit}（参考 {ref['low']}–{ref['high']}）{flag}")
+        else:
+            parts.append(f"- {label}：{v} {unit}")
+    if sessions:
+        parts.append("近期症状会话（标签 | 级别 | 日期）：")
+        for s in sessions[:15]:
+            parts.append(f"- {s.get('tag') or '未分类'} | {s.get('triage_level') or '-'} | {s.get('started_at', '')[:10]}")
+    parts.append("\n请按生理系统综合分析，给出辅助判断与诊疗建议。")
+    return "\n".join(parts)
+
+
+async def patient_history(request: Request) -> JSONResponse:
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    user_id = request.query_params.get("user_id")
+    if not user_id:
+        return _json({"error": "缺少 user_id"}, 400)
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
+    want_summary = request.query_params.get("summary") in ("1", "true", "yes")
+    user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
+    sessions = db.query("SELECT * FROM symptom_sessions WHERE user_id=? ORDER BY started_at DESC", (user_id,))
+    for s in sessions:
+        s["transcript"] = db.loads(s.get("transcript"), [])
+    cons = db.query("SELECT * FROM consultations WHERE user_id=? ORDER BY created_at DESC", (user_id,))
+    for c in cons:
+        c["messages"] = db.query("SELECT * FROM consultation_messages WHERE consultation_id=? ORDER BY id", (c["id"],))
+    tasks = db.query("SELECT * FROM care_tasks WHERE user_id=? ORDER BY created_at DESC", (user_id,))
+    adherence = db.query(
+        "SELECT a.*, r.title AS reminder_title FROM adherence_logs a "
+        "LEFT JOIN reminders r ON r.id=a.reminder_id WHERE a.user_id=? ORDER BY a.taken_at DESC", (user_id,))
+    metrics_summary = db.query(
+        "SELECT type, COUNT(*) AS c, MAX(measured_at) AS last_at, MAX(value) AS max_v, MIN(value) AS min_v "
+        "FROM metrics WHERE user_id=? GROUP BY type", (user_id,))
+    orders = db.query("SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC", (user_id,))
+    followups = db.query("SELECT * FROM followups WHERE user_id=? ORDER BY next_date", (user_id,))
+    result = {
+        "user": user, "conversations": sessions, "consultations": cons,
+        "care_tasks": tasks, "adherence": adherence, "metrics_summary": metrics_summary,
+        "orders": orders, "followups": followups,
+    }
+    if want_summary:
+        ctx = _history_context(user, sessions, cons, tasks, adherence, metrics_summary)
+        result["summary"] = llm.summarize_history(ctx)
+    return _json(result)
+
+
+async def medical_analysis(request: Request) -> JSONResponse:
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    user_id = request.query_params.get("user_id")
+    if not user_id:
+        return _json({"error": "缺少 user_id"}, 400)
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
+    user = db.query_one("SELECT * FROM users WHERE id=?", (user_id,))
+    latest = _latest_metrics(user_id)
+    sessions = db.query(
+        "SELECT tag, triage_level, started_at, advice FROM symptom_sessions "
+        "WHERE user_id=? ORDER BY started_at DESC LIMIT 20", (user_id,))
+    ctx = _analysis_context(user, latest, sessions)
+    analysis = llm.medical_analysis(ctx)
+    if analysis is None:
+        analysis = "（未启用 AI 服务，无法自动生成综合分析。请在项目根目录 .env 配置 DEEPSEEK_API_KEY 后重启。）"
+    return _json({"analysis": analysis, "context": ctx})
+
+
+async def list_conversations(request: Request) -> JSONResponse:
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    user_id = request.query_params.get("user_id")
+    if not user_id:
+        return _json({"error": "缺少 user_id"}, 400)
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
+    tag = request.query_params.get("tag")
+    if tag:
+        sessions = db.query(
+            "SELECT * FROM symptom_sessions WHERE user_id=? AND tag=? ORDER BY started_at DESC", (user_id, tag))
+    else:
+        sessions = db.query(
+            "SELECT * FROM symptom_sessions WHERE user_id=? ORDER BY started_at DESC", (user_id,))
+    for s in sessions:
+        s["transcript"] = db.loads(s.get("transcript"), [])
+    return _json({"conversations": sessions})
+
+
+async def conversation_tags(request: Request) -> JSONResponse:
+    acct = _auth(request)
+    if not acct:
+        return _deny()
+    user_id = request.query_params.get("user_id")
+    if not user_id:
+        return _json({"error": "缺少 user_id"}, 400)
+    if not auth.can_access(acct, user_id):
+        return _json({"error": "无权访问"}, 403)
+    tags = db.query(
+        "SELECT tag, COUNT(*) AS c FROM symptom_sessions "
+        "WHERE user_id=? AND tag IS NOT NULL AND tag!='' GROUP BY tag ORDER BY c DESC", (user_id,))
+    return _json({"tags": tags})
 
 
 feature_routes = [
@@ -446,4 +667,10 @@ feature_routes = [
     # 异常解读 / 患者列表
     ("/api/anomaly-insights", anomaly_insights, ["GET"]),
     ("/api/patients", patient_list, ["GET"]),
+    ("/api/patients/{id}", update_patient, ["PUT"]),
+    # 医生：完整历史 / 医学综合分析 / 对话标签
+    ("/api/doctor/history", patient_history, ["GET"]),
+    ("/api/doctor/analysis", medical_analysis, ["GET"]),
+    ("/api/conversations", list_conversations, ["GET"]),
+    ("/api/conversations/tags", conversation_tags, ["GET"]),
 ]

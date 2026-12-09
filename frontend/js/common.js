@@ -54,9 +54,9 @@ function scrollToSec(id) {
 /* 给页面卡片打上区块 id（供侧边栏跳转） */
 function tagSections(role) {
   const map = {
-    user: { '记录身体指标': 'sec-metrics', '今日提醒': 'sec-tasks', '康复指导': 'sec-rehab', '图文问诊': 'sec-consult', '心理关怀': 'sec-mind' },
-    guardian: { '最新指标': 'sec-overview', '异常解读': 'sec-insight', '日程管理': 'sec-schedule', '护理任务': 'sec-care', '绑定家人': 'sec-bind', '指标趋势': 'sec-report' },
-    doctor: { '患者列表': 'sec-patient', '医嘱管理': 'sec-order', '随访与签约': 'sec-followup', '图文问诊': 'sec-consult', '近 7 天报告': 'sec-report' },
+    user: { '记录身体指标': 'sec-metrics', '今日提醒': 'sec-tasks', '康复指导': 'sec-rehab', '图文问诊': 'sec-consult', '健康记忆': 'sec-memory', '心理关怀': 'sec-mind' },
+    guardian: { '最新指标': 'sec-overview', '异常解读': 'sec-insight', '日程管理': 'sec-schedule', '护理任务': 'sec-care', '绑定家人': 'sec-bind', '指标趋势': 'sec-report', 'Agent 长期记忆': 'sec-memory' },
+    doctor: { '患者列表': 'sec-patient', '医嘱管理': 'sec-order', '随访与签约': 'sec-followup', '图文问诊': 'sec-consult', '近 7 天报告': 'sec-report', 'Agent 长期记忆': 'sec-memory' },
   }[role] || {};
   document.querySelectorAll('.content .card').forEach(card => {
     const h2 = card.querySelector('h2');
@@ -199,6 +199,7 @@ const SECTIONS = {
     ['sec-tasks', '💊', '今日提醒'],
     ['sec-rehab', '🧘', '康复指导'],
     ['sec-consult', '💬', '图文问诊'],
+    ['sec-memory', '🧠', '健康记忆'],
     ['sec-mind', '🧠', '心理关怀'],
   ],
   guardian: [
@@ -208,6 +209,7 @@ const SECTIONS = {
     ['sec-care', '🧾', '护理任务'],
     ['sec-bind', '🔗', '绑定家人'],
     ['sec-report', '📈', '趋势报告'],
+    ['sec-memory', '🧠', 'Agent 记忆'],
   ],
   doctor: [
     ['sec-patient', '👥', '患者列表'],
@@ -215,6 +217,7 @@ const SECTIONS = {
     ['sec-followup', '📅', '随访签约'],
     ['sec-consult', '💬', '图文问诊'],
     ['sec-report', '📈', '趋势报告'],
+    ['sec-memory', '🧠', 'Agent 记忆'],
   ],
 };
 
@@ -283,4 +286,16 @@ function renderHero(role) {
   hero.className = 'hero' + (role === 'doctor' ? ' teal' : '');
   hero.innerHTML = `<div><h1>${conf.title}</h1><p>${conf.sub}</p></div><div class="big-emoji">${conf.emoji}</div>`;
   content.insertBefore(hero, content.firstChild);
+}
+
+/* 通用弹窗：点击背景或 × 关闭 */
+function openModal(title, html, opts) {
+  const bd = document.createElement('div');
+  bd.className = 'modal-backdrop';
+  const lg = (opts && opts.lg) ? ' lg' : '';
+  bd.innerHTML = `<div class="modal${lg}"><div class="modal-head"><h3>${esc(title)}</h3><button class="modal-close">×</button></div><div class="modal-body">${html}</div></div>`;
+  bd.querySelector('.modal-close').onclick = () => bd.remove();
+  bd.addEventListener('click', (e) => { if (e.target === bd) bd.remove(); });
+  document.body.appendChild(bd);
+  return bd;
 }

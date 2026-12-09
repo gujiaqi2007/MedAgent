@@ -21,7 +21,7 @@ echo [1/3] Installing dependencies (first run may take a while)...
 %PY% -m pip install -r requirements.txt
 if errorlevel 1 goto pip_failed
 
-%PY% -c "import starlette, uvicorn, pydantic" >nul 2>nul
+%PY% -c "import starlette, uvicorn" >nul 2>nul
 if errorlevel 1 goto pip_failed
 
 echo [2/3] Starting server...

@@ -188,11 +188,12 @@ def _match_rules(text: str) -> tuple[dict | None, int]:
     return result, best_score
 
 
-def triage(user_text: str, history: str = "") -> dict:
+def triage(user_text: str, history: str = "", memory_context: str = "") -> dict:
     """对一段用户描述做分层分诊（关键词 + LLM 语义），返回结构化结论。
 
     user_text: 用户最新一条消息（当前正在说的）
     history:   同一会话此前的用户消息（用于跨句补充与安全兜底）
+    memory_context: 长期记忆（只供 LLM 理解指代，不参与本地风险规则）
 
     匹配策略（安全原则：以最危险的信号为准，只升不降）：
       第一层 · 危急硬匹配   → 对「最新消息 + 历史」全文匹配，命中即强制红色
@@ -242,7 +243,7 @@ def triage(user_text: str, history: str = "") -> dict:
     # 因此只要不是已经判红，都让 LLM 从规则库中做一次语义匹配。
     # LLM 只负责“选哪条规则”，级别与动作仍由规则本身决定。
     from . import llm as _llm
-    llm_result = _llm.match_rule(user_text, history)
+    llm_result = _llm.match_rule(user_text, history, memory_context)
 
     if llm_result is not None:
         if kw_result is None:
@@ -281,14 +282,16 @@ def _fallback() -> dict:
     }
 
 
-def triage_with_llm(user_text: str, user_context: dict | None = None, history: str = "") -> dict:
+def triage_with_llm(user_text: str, user_context: dict | None = None, history: str = "",
+                    memory_context: str = "") -> dict:
     """规则引擎兜底 + LLM 增强表达的分诊入口。
 
     先由规则引擎确定风险级别与动作，再尝试用 LLM 生成更自然、更共情的回答。
     若 LLM 不可用或失败，自动 fallback 到规则引擎结果，保证服务可用。
+    memory_context 只影响 LLM 的理解与表达，不改变规则引擎的级别判定。
     """
-    rule_result = triage(user_text, history)
+    rule_result = triage(user_text, history, memory_context)
     # 延迟导入，避免循环依赖
     from . import llm as _llm
-    enhanced = _llm.call_llm(user_text, rule_result, user_context, history)
+    enhanced = _llm.call_llm(user_text, rule_result, user_context, history, memory_context)
     return enhanced if enhanced is not None else rule_result

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI 智能导诊 · 健康守护</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=3">
+  <link rel="stylesheet" href="/static/css/style.css?v=20261208c">
 </head>
 <body>
   <div class="app">
@@ -74,10 +74,17 @@
             <h2>💬 图文问诊</h2>
             <div id="consult-box" class="small muted">加载中…</div>
             <div class="row" style="margin-top:10px">
+              <input type="file" id="consult-file" accept="image/*" style="display:none">
+              <button class="mic" id="consult-imgbtn" title="上传图片" style="width:46px;height:46px;font-size:18px">🖼️</button>
               <input id="consult-msg" placeholder="描述您的疑问" style="flex:1">
               <button class="btn primary" id="consult-send">发起问诊</button>
             </div>
           </div>
+        </div>
+
+        <div class="card" id="sec-memory">
+          <h2>🧠 我的健康记忆 <span class="badge blue">Agent 长期记忆</span></h2>
+          <div id="memory-panel" class="small muted">加载中…</div>
         </div>
 
         <div class="card">
@@ -88,9 +95,10 @@
     </div>
   </div>
 
-  <script src="/static/js/api.js?v=3"></script>
-  <script src="/static/js/charts.js?v=3"></script>
-  <script src="/static/js/common.js?v=3"></script>
-  <script src="/static/js/user.js?v=3"></script>
+  <script src="/static/js/api.js?v=20261208c"></script>
+  <script src="/static/js/charts.js?v=20261208c"></script>
+  <script src="/static/js/common.js?v=20261208c"></script>
+  <script src="/static/js/user.js?v=20261208c"></script>
+  <script src="/static/js/memory.js?v=20261208c"></script>
 </body>
 </html>
